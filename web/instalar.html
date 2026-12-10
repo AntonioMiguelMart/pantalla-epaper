@@ -33,7 +33,8 @@
     <ol>
       <li>Abre esta página en <b>Chrome o Edge</b> en el ordenador (Safari y Firefox no sirven).</li>
       <li>Conecta la pantalla al ordenador con el <b>cable USB-C</b> y enciéndela con el interruptor de atrás.</li>
-      <li>Pulsa el botón y elige el puerto que aparezca (suele llamarse «USB Serial», «CH340», «CP210x» o «ESP32»).</li>
+      <li><b>Despiértala</b> pulsando el botón verde de arriba (dormida no se puede instalar) y, enseguida,
+        pulsa el botón de esta página y elige el puerto <b>«USB-SERIAL CH340»</b>.</li>
       <li>La primera vez, marca <b>«Erase device»</b> para borrar el programa de fábrica. Tarda un par de minutos.</li>
       <li>Al terminar, desenchufa el cable. La pantalla mostrará cómo configurar el WiFi con el móvil.</li>
     </ol>
@@ -47,8 +48,11 @@
   </div>
 
   <div class="card aviso">
+    <p><b>Si sale «Failed to initialize»:</b> la pantalla se ha vuelto a dormir. Con el programa de Seeed, mantén pulsados
+      a la vez los dos botones de la izquierda 2 segundos: entra en el modo de configurar el WiFi y se queda despierta.
+      Entonces vuelve a pulsar el botón de esta página.</p>
     <p><b>Si no aparece ningún puerto:</b> prueba otro cable (algunos solo cargan) u otro puerto USB.
-      En Windows puede hacer falta el controlador del chip USB de la pantalla; Windows suele instalarlo solo la primera vez.</p>
+      En Windows 10 o anteriores puede hacer falta el controlador CH341 de WCH.</p>
     <p><b>Para volver al programa de Seeed</b> (SenseCraft), se reinstala desde la web de SenseCraft.</p>
   </div>
 </main>
