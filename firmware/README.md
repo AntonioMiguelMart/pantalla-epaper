@@ -1,17 +1,50 @@
-# Firmware de la pantalla (pendiente)
+# Programa de la pantalla (reTerminal E1001)
 
-Se escribirá cuando llegue la reTerminal E1001. Comportamiento previsto:
+## Instalarlo
 
-1. **Despertar** (deep sleep del ESP32-S3):
-   - de 7:00 a 20:00, cada hora en el minuto 4;
-   - de 20:00 a 21:30, cada 5 minutos (para mostrar los precios de mañana en cuanto se publiquen);
-   - de 0:00 a 7:00, nada;
-   - el botón de actualizar fuerza un despertar.
-2. **Conectar al WiFi** (solo 2,4 GHz) y sincronizar la hora por NTP.
-3. **Descargar `estado.json`** y comparar `version` con la guardada en memoria RTC.
-   - Si no ha cambiado: dormir sin redibujar.
-   - Si ha cambiado: descargar `pantalla.bin` (96.000 bytes) a la PSRAM.
-4. **Leer el sensor** de temperatura y humedad y la tensión de la batería, y **dibujar** la imagen en 4 grises más el recuadro local (`panel_local` en `estado.json`): cocina, batería y hora de actualización.
-5. **Dormir** hasta el siguiente despertar.
+Abre `https://antoniomiguelmart.github.io/pantalla-epaper/instalar.html` en Chrome o Edge, conecta la
+pantalla por USB-C y pulsa el botón. La primera vez marca «Erase device» para borrar el programa de fábrica.
 
-Para programarla: Arduino IDE con el paquete de placas ESP32 de Espressif, placa `XIAO_ESP32S3`, PSRAM `OPI PSRAM`. Librería `Seeed_GxEPD2` (ejemplo `GxEPD2_reTerminal_E1001`) o `Seeed_GFX`. Configuración en un `secrets.h` (WiFi y URL), que no se sube al repositorio.
+Después, la pantalla crea la red WiFi **Pantalla-frigo**: conéctate con el móvil, elige tu WiFi (2,4 GHz)
+y guarda. Para cambiar de WiFi más adelante, mantén pulsado el **botón verde** (derecha) 5 segundos.
+
+## Qué hace
+
+1. Se despierta cada hora a las y 10, de 7:10 a 23:10, y además a las 20:45 (precios de mañana).
+   De noche no se despierta. El botón verde fuerza una actualización.
+2. Lee la temperatura y la humedad (SHT40) y la batería, antes de encender el WiFi.
+3. Se conecta, pone la hora (NTP) y descarga `indice.txt`. Busca la imagen de su hora
+   (`horas/AAAA-MM-DD_HH.bin`); si no está, usa `pantalla.bin`.
+4. Si la imagen ha cambiado, la pinta en 4 grises y encima el recuadro de abajo a la derecha
+   (estancia, humedad, batería y «Actualizado HH:MM»). Guarda la imagen en la memoria por si
+   luego falla la conexión.
+5. Vuelve a dormir (sueño profundo) hasta la siguiente hora.
+
+Si falla la conexión dos veces seguidas, pinta la última imagen con «Sin WiFi» en el recuadro.
+Una vez al día limpia la tinta en blanco y negro antes de pintar, para que no queden restos.
+
+## Archivos
+
+| Archivo | Qué es |
+| --- | --- |
+| `pantalla/pantalla.ino` | El programa |
+| `pantalla/config.h` | Ajustes: dirección de las imágenes, horario, nombre de la estancia, red de configuración |
+| `pantalla/driver.h` | Placa para la librería Seeed_GFX (`BOARD_SCREEN_COMBO 520`) |
+| `pantalla/fuente.h` | Letras de la fuente Inter que usa el recuadro, generadas con `generar_fuente.py` |
+| `generar_fuente.py` | Genera `fuente.h`; con `--comprobar` compara el resultado con Pillow |
+
+## Compilación
+
+La hace GitHub (`.github/workflows/firmware.yml`) cada vez que cambia algo en `firmware/`:
+placa `esp32:esp32:XIAO_ESP32S3` con `PSRAM=opi`, librerías **Seeed_GFX** (versión fijada en el flujo)
+y **WiFiManager**. El resultado se guarda en la versión `firmware` del repositorio y se publica
+junto a la web, en `firmware/pantalla.bin` y `firmware/manifest.json` (ESP Web Tools).
+
+Para compilarlo a mano en el Arduino IDE: paquete de placas ESP32 de Espressif, placa
+`XIAO_ESP32S3`, `PSRAM: OPI PSRAM`, e instalar Seeed_GFX (ZIP desde GitHub) y WiFiManager.
+
+## Pines usados (wiki de Seeed)
+
+Pantalla: SCK 7, MOSI 9, CS 10, DC 11, RST 12, BUSY 13 · Botón verde (KEY0) 3 · LED 6 (activo a nivel bajo)
+· SHT40 en I2C SDA 19 / SCL 20, dirección 0x44 · Batería: ADC 1, activación 21, divisor ×2
+· Registro por el puerto serie del USB (GPIO 43/44, 115200 baudios).

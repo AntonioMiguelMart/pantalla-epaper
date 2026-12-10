@@ -7,7 +7,7 @@ on:
   workflow_dispatch:           # botón para lanzarlo a mano
 
 permissions:
-  contents: read
+  contents: read   # también para descargar el programa de la pantalla (versión "firmware")
   pages: write
   id-token: write
 
@@ -45,17 +45,23 @@ jobs:
             echo "::notice title=Estado::$(tr -d '\n' < salida/estado.json)"
           fi
 
+      - name: Añadir el programa de la pantalla (para instalar.html)
+        if: ${{ hashFiles('salida/pantalla.png') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download firmware --dir salida/firmware --clobber || echo "Aún no hay programa compilado"
+
       - name: Preparar GitHub Pages
         if: ${{ hashFiles('salida/pantalla.png') != '' }}
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Subir la imagen
         if: ${{ hashFiles('salida/pantalla.png') != '' }}
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: salida
 
       - name: Publicar
         id: publicar
         if: ${{ hashFiles('salida/pantalla.png') != '' }}
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

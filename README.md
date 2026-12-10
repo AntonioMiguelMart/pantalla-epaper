@@ -31,6 +31,9 @@ GitHub Pages  ──►  la pantalla se despierta, consulta estado.json,
 | `pantalla.png` | La imagen, para verla en el móvil o el PC (`index.html` la muestra y se refresca sola) |
 | `pantalla.bin` | La misma imagen para la pantalla: 96.000 bytes, 2 bits por píxel, 4 píxeles por byte (bits altos primero); 0 = negro, 1 = gris oscuro, 2 = gris claro, 3 = blanco |
 | `estado.json` | `version` (cambia cuando cambia la imagen), `modo` (`hoy`/`manana`), hora de generación y coordenadas del recuadro que dibuja la pantalla |
+| `horas/AAAA-MM-DD_HH.bin` | La imagen de cada hora que queda de hoy y, si ya hay precios, de todo mañana. Así la pantalla muestra la hora correcta aunque GitHub tarde en lanzar la siguiente ejecución |
+| `indice.txt` | Una línea por imagen: `clave versión`; la primera es `actual` (`pantalla.bin`) |
+| `instalar.html`, `firmware/` | Página para instalar el programa en la pantalla desde Chrome (ver `firmware/README.md`) |
 
 ## Puesta en marcha
 
@@ -47,8 +50,11 @@ python generador/render.py --ejemplo prueba.png hoy 9   # vista previa con datos
 python -m unittest discover tests                    # pruebas sin conexión
 ```
 
-## Pendiente
+## Reloj de GitHub
 
-- Firmware de la pantalla (ver `firmware/README.md`), cuando llegue el aparato.
+Las ejecuciones programadas de GitHub llegan con horas de retraso o no llegan. Para que se actualice de verdad
+cada hora, un servicio externo (cron-job.org) lanza el flujo a las y 5 y a las y 35 con la API
+`POST /repos/AntonioMiguelMart/pantalla-epaper/actions/workflows/actualizar.yml/dispatches` y el cuerpo
+`{"ref":"main"}`, usando un token de acceso con permiso **Actions: Read and write** solo para este repositorio.
 
 Fuente tipográfica: [Inter](https://github.com/rsms/inter) (SIL Open Font License, en `generador/fuentes/OFL.txt`).

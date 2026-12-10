@@ -1,0 +1,113 @@
+name: Compilar programa de la pantalla
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # para guardar el programa compilado en la versión "firmware"
+  actions: write    # para relanzar la publicación de la web con el programa nuevo
+
+concurrency:
+  group: firmware
+  cancel-in-progress: true
+
+env:
+  # Versión de la librería de la pantalla (Seeed_GFX) con la que se ha probado
+  SEEED_GFX_COMMIT: 0dfdd7135425be82b5bb4b4b58d74dd51ab29a59
+  FQBN: esp32:esp32:XIAO_ESP32S3:PSRAM=opi
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Comprobar que fuente.h está al día
+        run: |
+          pip install -r requirements.txt
+          cp firmware/pantalla/fuente.h /tmp/fuente_repo.h
+          python firmware/generar_fuente.py
+          if ! cmp -s firmware/pantalla/fuente.h /tmp/fuente_repo.h; then
+            echo "::warning title=fuente.h::fuente.h no coincidía con generar_fuente.py; se usa la regenerada"
+          fi
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+          key: arduino15-esp32-${{ runner.os }}-v1
+
+      - name: Instalar placa y librerías
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli core list
+          arduino-cli lib install "WiFiManager"
+          LIBS="$(arduino-cli config get directories.user)/libraries"
+          rm -rf "$LIBS/Seeed_GFX"
+          git clone -q https://github.com/Seeed-Studio/Seeed_GFX "$LIBS/Seeed_GFX"
+          git -C "$LIBS/Seeed_GFX" checkout -q "$SEEED_GFX_COMMIT"
+          # La librería busca driver.h junto a ella: así compila igual aquí que en el Arduino IDE
+          cp firmware/pantalla/driver.h "$LIBS/Seeed_GFX/driver.h"
+          arduino-cli lib list
+          arduino-cli board details -b "$FQBN" | grep -iE "psram|partition|usb|flash size" | head -20 || true
+
+      - name: Compilar
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --warnings default --export-binaries --output-dir build firmware/pantalla 2>&1 | tee compilacion.log
+          ls -la build
+
+      - name: Preparar instalador
+        run: |
+          set -e
+          mkdir -p publicar
+          if [ -f build/pantalla.ino.merged.bin ]; then
+            cp build/pantalla.ino.merged.bin publicar/pantalla.bin
+          else
+            CORE=$(ls -d ~/.arduino15/packages/esp32/hardware/esp32/* | tail -1)
+            ESPTOOL=$(ls ~/.arduino15/packages/esp32/tools/esptool_py/*/esptool* | head -1)
+            "$ESPTOOL" --chip esp32s3 merge_bin -o publicar/pantalla.bin \
+              0x0 build/pantalla.ino.bootloader.bin 0x8000 build/pantalla.ino.partitions.bin \
+              0xe000 "$CORE/tools/partitions/boot_app0.bin" 0x10000 build/pantalla.ino.bin
+          fi
+          VERSION="$(date -u +%Y-%m-%d) · ${GITHUB_SHA::7}"
+          cat > publicar/manifest.json <<EOF
+          {
+            "name": "Pantalla del frigo",
+            "version": "$VERSION",
+            "new_install_prompt_erase": true,
+            "builds": [
+              { "chipFamily": "ESP32-S3", "parts": [ { "path": "pantalla.bin", "offset": 0 } ] }
+            ]
+          }
+          EOF
+          ls -la publicar && cat publicar/manifest.json
+          echo "::notice title=Programa::$(stat -c %s publicar/pantalla.bin) bytes, versión $VERSION"
+
+      - name: Guardar en la versión "firmware"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view firmware >/dev/null 2>&1; then
+            gh release create firmware --title "Programa de la pantalla" --notes "Lo publica el flujo «Compilar programa de la pantalla». Se instala desde instalar.html." --latest=false
+          fi
+          gh release upload firmware publicar/pantalla.bin publicar/manifest.json --clobber
+
+      - name: Publicar la web con el programa nuevo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run actualizar.yml --ref main

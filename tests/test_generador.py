@@ -129,6 +129,12 @@ class TestMain(unittest.TestCase):
             img = Image.open(os.path.join(tmp, "pantalla.png"))
             grises = sorted(c for _, c in img.getcolors())
             self.assertTrue(os.path.exists(os.path.join(tmp, "index.html")))
+            with open(os.path.join(tmp, "indice.txt"), encoding="utf-8") as fh:
+                indice = [l.split() for l in fh.read().splitlines()]
+            self.assertEqual(indice[0][0], "actual")
+            for clave, _ in indice[1:]:
+                self.assertEqual(os.path.getsize(os.path.join(tmp, "horas", f"{clave}.bin")), W * H // 4)
+            self.indice = [c for c, _ in indice[1:]]
         return estado, tam, img.size, grises
 
     def test_manana_por_la_mañana_modo_hoy(self):
@@ -146,6 +152,15 @@ class TestMain(unittest.TestCase):
         estado, *_ = self.ejecutar(datetime(2026, 10, 29, 20, 22, tzinfo=TZ), True)
         self.assertEqual(estado["modo"], "manana")
         self.assertEqual(estado["dia"], "2026-10-30")
+
+    def test_imagenes_por_hora_sin_manana(self):
+        self.ejecutar(datetime(2026, 10, 29, 9, 2, tzinfo=TZ), False)
+        self.assertEqual(self.indice, [f"2026-10-29_{h:02d}" for h in range(9, 24)])
+
+    def test_imagenes_por_hora_con_manana(self):
+        self.ejecutar(datetime(2026, 10, 29, 20, 40, tzinfo=TZ), True)
+        self.assertEqual(self.indice[:4], ["2026-10-29_20", "2026-10-29_21", "2026-10-29_22", "2026-10-29_23"])
+        self.assertEqual(self.indice[4:], [f"2026-10-30_{h:02d}" for h in range(24)])
 
     def test_ultima_hora(self):
         estado, *_ = self.ejecutar(datetime(2026, 10, 29, 23, 2, tzinfo=TZ), True)

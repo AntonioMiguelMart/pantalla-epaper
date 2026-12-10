@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instalar el programa de la pantalla</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root { --bg: #f4f3ef; --fg: #1d1d1b; --muted: #6b6a65; --card: #ffffff; --acento: #1d1d1b; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161614; --fg: #ecebe6; --muted: #9b9a94; --card: #22221f; --acento: #ecebe6; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--fg);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 4px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .card { background: var(--card); border-radius: 14px; padding: 18px 20px; box-shadow: 0 1px 4px rgba(0,0,0,.12); margin-bottom: 16px; }
+  ol { padding-left: 20px; margin: 0; }
+  li { margin: 6px 0; }
+  .boton { margin: 6px 0 2px; }
+  esp-web-install-button { --esp-tools-button-color: var(--acento); --esp-tools-button-text-color: var(--card); }
+  .aviso { color: var(--muted); font-size: 14px; }
+  #version { color: var(--muted); font-size: 13px; }
+  code { font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Programa de la pantalla del frigo</h1>
+  <p class="sub">reTerminal E1001 · se instala desde aquí, sin programas</p>
+
+  <div class="card">
+    <ol>
+      <li>Abre esta página en <b>Chrome o Edge</b> en el ordenador (Safari y Firefox no sirven).</li>
+      <li>Conecta la pantalla al ordenador con el <b>cable USB-C</b> y enciéndela con el interruptor de atrás.</li>
+      <li>Pulsa el botón y elige el puerto que aparezca (suele llamarse «USB Serial», «CH340», «CP210x» o «ESP32»).</li>
+      <li>La primera vez, marca <b>«Erase device»</b> para borrar el programa de fábrica. Tarda un par de minutos.</li>
+      <li>Al terminar, desenchufa el cable. La pantalla mostrará cómo configurar el WiFi con el móvil.</li>
+    </ol>
+    <div class="boton">
+      <esp-web-install-button manifest="firmware/manifest.json">
+        <span slot="unsupported">Este navegador no puede instalarlo. Usa Chrome o Edge en un ordenador.</span>
+        <span slot="not-allowed">Abre esta página con https para poder instalarlo.</span>
+      </esp-web-install-button>
+    </div>
+    <p id="version"></p>
+  </div>
+
+  <div class="card aviso">
+    <p><b>Si no aparece ningún puerto:</b> prueba otro cable (algunos solo cargan) u otro puerto USB.
+      En Windows puede hacer falta el controlador del chip USB de la pantalla; Windows suele instalarlo solo la primera vez.</p>
+    <p><b>Para volver al programa de Seeed</b> (SenseCraft), se reinstala desde la web de SenseCraft.</p>
+  </div>
+</main>
+<script>
+  fetch("firmware/manifest.json?t=" + Date.now()).then(r => r.json()).then(m => {
+    document.getElementById("version").textContent = "Versión " + m.version;
+  }).catch(() => {
+    document.getElementById("version").textContent = "Todavía no hay ningún programa compilado.";
+  });
+</script>
+</body>
+</html>

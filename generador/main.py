@@ -2,9 +2,14 @@
 
 Salida:
   pantalla.png   imagen de 800x480 en 4 grises (para verla)
-  pantalla.bin   la misma imagen en 2 bits por píxel (para la pantalla)
-  estado.json    versión, modo, hora de generación... (la pantalla lo consulta para saber si hay imagen nueva)
+  pantalla.bin   la misma imagen en 2 bits por píxel
+  estado.json    versión, modo, hora de generación...
+  horas/AAAA-MM-DD_HH.bin   la imagen de cada hora que queda de hoy (y de todo mañana, si ya hay precios)
+  indice.txt     una línea por imagen: "clave versión"; la primera es "actual <versión>" (pantalla.bin)
   index.html     visor para el móvil o el PC
+
+La pantalla elige la imagen de su hora en indice.txt. Así se ve bien aunque GitHub
+tarde horas en lanzar la siguiente ejecución.
 
 Uso:
   python generador/main.py --salida salida
@@ -80,41 +85,71 @@ def main():
         print(f"ERROR: no hay precios de hoy: {f_hoy}")
         return 1
     p_man, f_man = precios_pvpc(man_f) if now.hour >= 19 else (None, "no toca")
-    modo = "manana" if p_man else "hoy"
-    dia = man_f if p_man else hoy_f
-    precios = p_man if p_man else p_hoy
-
     horas, dias = tiempo()
-    temp, lluvia, iconos = por_horas(horas[dia])
-    semana = [(ABR[x["fecha"].weekday()], x["icono"], x["max"], x["min"], x["lluvia"])
-              for x in dias if x["fecha"] > dia][:5]
+    generado = f"{now:%H:%M}"
 
-    datos = {
-        "modo": modo, "hora": now.hour, "titulo_dia": titulo(dia), "precios": precios,
-        "ahora_precio": p_hoy[now.hour], "temp": temp, "lluvia": lluvia, "iconos": iconos,
-        "semana": semana, "panel_local": None, "generado": f"{now:%H:%M}",
-    }
-    img = dibujar(datos)
+    def vista(fecha, hora, precios_dia, precios_sig):
+        """Datos de la pantalla para la fecha y hora indicadas.
+
+        A partir de las 19 h, si ya están los precios del día siguiente, se muestran esos.
+        """
+        sig = bool(precios_sig) and hora >= 19
+        dia = fecha + timedelta(days=1) if sig else fecha
+        temp, lluvia, iconos = por_horas(horas[dia])
+        semana = [(ABR[x["fecha"].weekday()], x["icono"], x["max"], x["min"], x["lluvia"])
+                  for x in dias if x["fecha"] > dia][:5]
+        return {
+            "modo": "manana" if sig else "hoy", "hora": hora, "titulo_dia": titulo(dia),
+            "precios": precios_sig if sig else precios_dia, "ahora_precio": precios_dia[hora],
+            "temp": temp, "lluvia": lluvia, "iconos": iconos, "semana": semana, "panel_local": None,
+        }, dia
+
+    def version(datos):
+        # Sin la hora de generación: si los datos no cambian, la versión tampoco.
+        return hashlib.sha1(json.dumps(datos, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+    # Imagen de ahora mismo (visor web y SenseCraft)
+    datos, dia = vista(hoy_f, now.hour, p_hoy, p_man)
+    modo = datos["modo"]
+    img = dibujar({**datos, "generado": generado})
     binario = a_bin(img)
-
-    os.makedirs(args.salida, exist_ok=True)
+    os.makedirs(os.path.join(args.salida, "horas"), exist_ok=True)
     img.save(os.path.join(args.salida, "pantalla.png"), optimize=True)
     with open(os.path.join(args.salida, "pantalla.bin"), "wb") as fh:
         fh.write(binario)
+    indice = [f"actual {version(datos)}"]
+
+    # Imágenes por hora: lo que queda de hoy y, si ya hay precios de mañana, todo mañana
+    pendientes = [(hoy_f, h, p_hoy, p_man) for h in range(now.hour, 24)]
+    if p_man and man_f in horas:
+        pendientes += [(man_f, h, p_man, None) for h in range(24)]
+    for fecha, hora, pd, ps in pendientes:
+        if fecha + timedelta(days=1) not in horas and hora >= 19 and ps:
+            continue
+        d_h, _ = vista(fecha, hora, pd, ps)
+        clave = f"{fecha.isoformat()}_{hora:02d}"
+        with open(os.path.join(args.salida, "horas", f"{clave}.bin"), "wb") as fh:
+            fh.write(a_bin(dibujar({**d_h, "generado": generado})))
+        indice.append(f"{clave} {version(d_h)}")
+    with open(os.path.join(args.salida, "indice.txt"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(indice) + "\n")
+
     estado = {
-        "version": hashlib.sha1(binario).hexdigest()[:12],
+        "version": version(datos),
         "generado": now.isoformat(timespec="minutes"),
         "modo": modo,
         "dia": dia.isoformat(),
         "hay_precios_manana": bool(p_man),
         "fuente_precios": f_man if p_man else f_hoy,
+        "imagenes_por_hora": len(indice) - 1,
         "panel_local": dict(zip(("x0", "y0", "x1", "y1"), PANEL_LOCAL)),
         "formato_bin": "800x480, 2 bits por píxel, 4 píxeles por byte (bits altos primero), "
                        "0=negro 1=gris oscuro 2=gris claro 3=blanco, 96000 bytes",
     }
     with open(os.path.join(args.salida, "estado.json"), "w", encoding="utf-8") as fh:
         json.dump(estado, fh, ensure_ascii=False, indent=2)
-    shutil.copy(os.path.join(RAIZ, "web", "index.html"), os.path.join(args.salida, "index.html"))
+    for f in os.listdir(os.path.join(RAIZ, "web")):  # visor (index.html) e instalador (instalar.html)
+        shutil.copy(os.path.join(RAIZ, "web", f), os.path.join(args.salida, f))
     print(json.dumps(estado, ensure_ascii=False))
     return 0
 
