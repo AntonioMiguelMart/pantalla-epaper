@@ -47,14 +47,14 @@ jobs:
         with:
           path: |
             ~/.arduino15
-          key: arduino15-esp32-${{ runner.os }}-v1
+          key: arduino15-esp32-3.3.13-${{ runner.os }}
 
       - name: Instalar placa y librerías
         run: |
           arduino-cli config init --overwrite
           arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
           arduino-cli core update-index
-          arduino-cli core install esp32:esp32
+          arduino-cli core install esp32:esp32@3.3.13   # 4.x es muy reciente; Seeed_GFX está probada con 3.x
           arduino-cli core list
           arduino-cli lib install "WiFiManager"
           LIBS="$(arduino-cli config get directories.user)/libraries"

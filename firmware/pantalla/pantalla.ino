@@ -519,7 +519,7 @@ void setup() {
     fallosSeguidos++;
     // Al primer fallo no se toca la pantalla; al segundo seguido (o si se ha pedido con el botón) se avisa
     if (forzar || fallosSeguidos == 2) {
-      snprintf(pie, sizeof pie, conectado ? "Sin hora de internet" : "Sin WiFi");
+      strlcpy(pie, conectado ? "Sin hora de internet" : "Sin WiFi", sizeof pie);
       if (!mostrarGuardada(pie, nullptr) && prepararPantalla(false)) {
         static const char* const l[] = {
           "No he podido conectarme a internet.",
