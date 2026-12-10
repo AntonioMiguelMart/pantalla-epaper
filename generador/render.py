@@ -70,51 +70,58 @@ def dibujar(datos):
         return X0 + h * SLOT + SLOT / 2
 
     # ---------- Gráfica de precios ----------
-    y0, y1 = 84, 204
+    y0, y1 = 98, 204  # deja sitio encima de las barras para el precio y la marca de "ahora"
     vmax = max(0.45, math.ceil(max(P) * 20) / 20)
 
     def yp(v):
         return y1 - max(v, 0) / vmax * (y1 - y0)
 
     f_ax = font("Medium", 11)
-    d.text((24, 64), "€/kWh", font=f_ax, fill=DARK)
+    d.text((24, y0 - 12), "€/kWh", font=f_ax, fill=BLACK)  # junto al eje, para no chocar con "ahora" a las 0 h
     if not hoy:
         lab = f"media del día {eur(media)} €/kWh"
         f_m = font("SemiBold", 12)
-        d.text((X1 - d.textlength(lab, font=f_m), 64), lab, font=f_m, fill=DARK)
+        d.text((X1 - d.textlength(lab, font=f_m), 64), lab, font=f_m, fill=BLACK)
     g = 0.1
     while g < vmax:
         yy = round(yp(g))
         for xx in range(X0, X1, 6):
             d.line([(xx, yy), (xx + 2, yy)], fill=LIGHT)
         lab = eur(g, 1)
-        d.text((X0 - 8 - d.textlength(lab, font=f_ax), yy - 7), lab, font=f_ax, fill=DARK)
+        d.text((X0 - 8 - d.textlength(lab, font=f_ax), yy - 7), lab, font=f_ax, fill=BLACK)
         g = round(g + 0.1, 2)
 
     bw = SLOT * 0.68
     i_min = min(range(desde, 24), key=lambda i: P[i])
     i_max = max(range(desde, 24), key=lambda i: P[i])
     f_val = font("Bold", 12)
+    f_pre = font("SemiBold", 11)   # precio encima de cada barra
+    f_pre_b = font("Bold", 11)     # el de la hora actual, la más barata y la más cara
     for i, p in enumerate(P):
         bx = xc(i) - bw / 2
-        if hoy and i < HORA:  # horas ya pasadas: solo contorno
+        pasada = hoy and i < HORA
+        if pasada:  # horas ya pasadas: solo contorno
             d.rectangle([bx, yp(p), bx + bw, y1], outline=LIGHT, width=2)
-            continue
-        col = BLACK if mejor_i <= i < mejor_i + 3 else DARK if peor_i <= i < peor_i + 3 else LIGHT
-        d.rectangle([bx, yp(p), bx + bw, y1], fill=col)
-        if i in (i_min, i_max) and not (hoy and i == HORA):
-            lab = eur(p, 2)
-            d.text((xc(i) - d.textlength(lab, font=f_val) / 2, max(yp(p) - 16, 66)), lab, font=f_val, fill=BLACK)
-        if hoy and i == HORA:
+        else:
+            col = BLACK if mejor_i <= i < mejor_i + 3 else DARK if peor_i <= i < peor_i + 3 else LIGHT
+            d.rectangle([bx, yp(p), bx + bw, y1], fill=col)
+        actual = hoy and i == HORA
+        if actual:
             d.rectangle([bx - 3, yp(p) - 3, bx + bw + 3, y1], outline=BLACK, width=2)
-            ty = max(yp(p) - 18, 82)
-            d.polygon([(xc(i) - 6, ty), (xc(i) + 6, ty), (xc(i), ty + 8)], fill=BLACK)
-            d.text((xc(i) - d.textlength("ahora", font=f_val) / 2, ty - 16), "ahora", font=f_val, fill=BLACK)
+        # Precio con 2 decimales, centrado sobre la barra
+        lab = eur(p, 2)
+        fl = f_pre_b if (actual or i in (i_min, i_max)) else f_pre
+        ly = yp(p) - (18 if actual else 15)
+        d.text((xc(i) - d.textlength(lab, font=fl) / 2, ly), lab, font=fl, fill=LIGHT if pasada else BLACK)
+        if actual:
+            ty = ly - 10
+            d.polygon([(xc(i) - 5, ty), (xc(i) + 5, ty), (xc(i), ty + 7)], fill=BLACK)
+            d.text((xc(i) - d.textlength("ahora", font=f_val) / 2, ty - 15), "ahora", font=f_val, fill=BLACK)
     d.line([(X0, y1), (X1, y1)], fill=BLACK, width=2)
     f_h = font("Medium", 12)
     for h in range(0, 24, 3):
         lab = f"{h}h"
-        d.text((xc(h) - d.textlength(lab, font=f_h) / 2, y1 + 4), lab, font=f_h, fill=DARK)
+        d.text((xc(h) - d.textlength(lab, font=f_h) / 2, y1 + 4), lab, font=f_h, fill=BLACK)
 
     # ---------- Iconos ----------
     def sol(cx, cy, r):
@@ -161,7 +168,7 @@ def dibujar(datos):
 
     # ---------- Tiempo del día mostrado, por horas ----------
     f_t = font("SemiBold", 13)
-    d.text((24, 226), "HOY" if hoy else datos["titulo_dia"][:3].upper(), font=font("SemiBold", 11), fill=DARK)
+    d.text((24, 226), "HOY" if hoy else datos["titulo_dia"][:3].upper(), font=font("SemiBold", 11), fill=BLACK)
     for h, tipo in sorted(ICONOS.items()):
         icono(tipo, xc(h), 240, k=0.7)
         lab = f"{round(TEMP[h])}°"
@@ -181,9 +188,9 @@ def dibujar(datos):
     for h in (TEMP.index(tmin), TEMP.index(tmax)):
         x, yy = pts[h]
         d.ellipse([x - 4, yy - 4, x + 4, yy + 4], fill=BLACK)
-    d.text((24, 282), "°C", font=f_ax, fill=DARK)
+    d.text((24, 282), "°C", font=f_ax, fill=BLACK)
     rb, rh = 330, 22
-    d.text((24, 315), "lluvia", font=f_ax, fill=DARK)
+    d.text((24, 315), "lluvia", font=f_ax, fill=BLACK)
     for h, ll in enumerate(LLUVIA):
         if ll:
             d.rectangle([xc(h) - bw / 2, rb - rh * ll / 100, xc(h) + bw / 2, rb], fill=LIGHT)
@@ -191,7 +198,7 @@ def dibujar(datos):
         hm = LLUVIA.index(max(LLUVIA))
         lab = f"{round(max(LLUVIA))} %"
         f_ll = font("SemiBold", 11)
-        d.text((xc(hm) - d.textlength(lab, font=f_ll) / 2, rb - rh * max(LLUVIA) / 100 - 14), lab, font=f_ll, fill=DARK)
+        d.text((xc(hm) - d.textlength(lab, font=f_ll) / 2, rb - rh * max(LLUVIA) / 100 - 14), lab, font=f_ll, fill=BLACK)
     d.line([(X0, rb), (X1, rb)], fill=LIGHT, width=1)
     if hoy:
         for yy in range(272, rb, 5):
@@ -206,7 +213,7 @@ def dibujar(datos):
             c1 = c2 = WHITE
         else:
             d.rounded_rectangle([xa, yc, xb, yc + 46], radius=8, outline=BLACK, width=3)
-            c1, c2 = DARK, BLACK
+            c1, c2 = BLACK, BLACK
         d.text((xa + 14, yc + 6), titulo, font=font("SemiBold", 12), fill=c1)
         d.text((xa + 14, yc + 19), horas, font=font("Bold", 21), fill=c2)
         t = f"{eur(precio)} €/kWh"
@@ -223,25 +230,30 @@ def dibujar(datos):
         d.text((cx, 400), dia, font=font("SemiBold", 15), fill=BLACK)
         icono(tipo, cx + 20, 440)
         d.text((cx + 46, 418), f"{tmx}°", font=font("Bold", 21), fill=BLACK)
-        d.text((cx + 48, 444), f"{tmn}°", font=font("Medium", 15), fill=DARK)
+        d.text((cx + 48, 444), f"{tmn}°", font=font("Medium", 15), fill=BLACK)
         gota(cx + 46, 404)
-        d.text((cx + 58, 401), f"{round(ll)} %", font=font("Medium", 12), fill=DARK)
+        d.text((cx + 58, 401), f"{round(ll)} %", font=font("Medium", 12), fill=BLACK)
 
     # ---------- Panel local (lo dibuja la pantalla; aquí solo en las vistas previas) ----------
     xr = PANEL_LOCAL[0] + 12
     d.line([(xr - 12, 400), (xr - 12, 468)], fill=LIGHT, width=1)
     pl = datos.get("panel_local")
     if pl:
-        d.text((xr, 400), "COCINA", font=font("SemiBold", 13), fill=DARK)
+        d.text((xr, 400), "COCINA", font=font("SemiBold", 13), fill=BLACK)
         d.text((xr, 416), f"{eur(pl['temp'], 1)}°", font=font("Bold", 30), fill=BLACK)
-        d.text((xr + 92, 426), f"{pl['hum']} %", font=font("Medium", 15), fill=DARK)
-        d.text((xr + 92, 444), "humedad", font=font("Medium", 11), fill=DARK)
+        d.text((xr + 92, 426), f"{pl['hum']} %", font=font("Medium", 15), fill=BLACK)
+        d.text((xr + 92, 444), "humedad", font=font("Medium", 11), fill=BLACK)
         bx, by = 690, 403
         d.rectangle([bx, by, bx + 26, by + 12], outline=DARK, width=2)
         d.rectangle([bx + 26, by + 4, bx + 29, by + 8], fill=DARK)
         d.rectangle([bx + 3, by + 3, bx + 3 + int(20 * pl["bat"] / 100), by + 9], fill=DARK)
-        d.text((bx + 34, by - 2), f"{pl['bat']} %", font=font("Medium", 12), fill=DARK)
-        d.text((xr, 458), f"Actualizado {pl['hora']}", font=font("Medium", 11), fill=DARK)
+        d.text((bx + 34, by - 2), f"{pl['bat']} %", font=font("Medium", 12), fill=BLACK)
+        d.text((xr, 458), f"Actualizado {pl['hora']}", font=font("Medium", 11), fill=BLACK)
+    elif datos.get("generado"):
+        # Sin firmware propio (p. ej. SenseCraft): se muestra cuándo se generó la imagen,
+        # para ver de un vistazo si está al día.
+        d.text((xr, 404), "ACTUALIZADO", font=font("SemiBold", 12), fill=BLACK)
+        d.text((xr, 420), datos["generado"], font=font("Bold", 30), fill=BLACK)
 
     return img.point(lambda v: min(GRISES, key=lambda c: abs(c - v)))
 

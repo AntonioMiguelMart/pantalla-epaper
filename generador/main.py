@@ -92,7 +92,7 @@ def main():
     datos = {
         "modo": modo, "hora": now.hour, "titulo_dia": titulo(dia), "precios": precios,
         "ahora_precio": p_hoy[now.hour], "temp": temp, "lluvia": lluvia, "iconos": iconos,
-        "semana": semana, "panel_local": None,
+        "semana": semana, "panel_local": None, "generado": f"{now:%H:%M}",
     }
     img = dibujar(datos)
     binario = a_bin(img)
