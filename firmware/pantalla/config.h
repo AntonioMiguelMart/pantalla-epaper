@@ -18,7 +18,7 @@
 #define EXTRA_MINUTO 45
 
 // Lo que pone encima de la temperatura
-#define NOMBRE_ESTANCIA "COCINA"
+#define NOMBRE_ESTANCIA "PASILLO"
 
 // Red WiFi que crea la pantalla para configurarla desde el móvil
 #define RED_CONFIG "Pantalla-frigo"
