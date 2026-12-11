@@ -61,7 +61,28 @@ jobs:
         with:
           path: salida
 
+      # GitHub a veces no encuentra el paquete recién subido ("Fetching artifact metadata failed").
+      # Si pasa, se espera un poco y se vuelve a intentar dos veces más.
       - name: Publicar
         id: publicar
         if: ${{ hashFiles('salida/pantalla.png') != '' }}
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Esperar antes de reintentar
+        if: ${{ steps.publicar.outcome == 'failure' }}
+        run: sleep 30
+
+      - name: Publicar (2.º intento)
+        id: publicar2
+        if: ${{ steps.publicar.outcome == 'failure' }}
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Esperar antes del último intento
+        if: ${{ steps.publicar2.outcome == 'failure' }}
+        run: sleep 60
+
+      - name: Publicar (3.er intento)
+        if: ${{ steps.publicar2.outcome == 'failure' }}
         uses: actions/deploy-pages@v5
