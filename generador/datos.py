@@ -130,7 +130,7 @@ def icono_wmo(code, es_dia=True):
 def tiempo():
     q = urllib.parse.urlencode({
         "latitude": LAT, "longitude": LON, "timezone": "Europe/Madrid", "forecast_days": 7,
-        "hourly": "temperature_2m,precipitation_probability,weather_code,is_day",
+        "hourly": "temperature_2m,precipitation_probability,weather_code,is_day,wind_speed_10m,wind_direction_10m",
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
     })
     j = _get_json(f"https://api.open-meteo.com/v1/forecast?{q}")
@@ -142,6 +142,9 @@ def tiempo():
             "temp": hh["temperature_2m"][i],
             "lluvia": hh["precipitation_probability"][i] or 0,
             "icono": icono_wmo(hh["weather_code"][i], bool(hh["is_day"][i])),
+            # km/h y grados (de dónde viene); None si Open-Meteo no los da
+            "viento": (hh.get("wind_speed_10m") or [None] * len(hh["time"]))[i],
+            "dir": (hh.get("wind_direction_10m") or [None] * len(hh["time"]))[i],
         }
     dd = j["daily"]
     dias = []
@@ -168,6 +171,19 @@ def por_horas(horas_dia):
         if h % 3 == 0:
             iconos[h] = x["icono"]
     return temp, lluvia, iconos
+
+
+def viento_por_horas(horas_dia):
+    """Velocidad (km/h) y dirección (grados) de cada hora; (None, None) si no hay datos de viento."""
+    vel, dirs, ultimo = [], [], None
+    for h in range(24):
+        x = horas_dia.get(h) or ultimo or next(iter(horas_dia.values()))
+        ultimo = x
+        vel.append(x.get("viento"))
+        dirs.append(x.get("dir"))
+    if any(v is None for v in vel):
+        return None, None
+    return vel, dirs
 
 
 def ahora():

@@ -42,7 +42,9 @@ def openmeteo_respuesta(hoy):
             isday.append(1 if 8 <= h <= 18 else 0)
     days = [(hoy + timedelta(days=k)).isoformat() for k in range(7)]
     return {"hourly": {"time": times, "temperature_2m": temp, "precipitation_probability": ll,
-                       "weather_code": code, "is_day": isday},
+                       "weather_code": code, "is_day": isday,
+                       "wind_speed_10m": [8 + (k % 24) * 0.7 for k in range(len(times))],
+                       "wind_direction_10m": [(k * 15) % 360 for k in range(len(times))]},
             "daily": {"time": days, "weather_code": [61, 1, 2, 3, 0, 80, 1],
                       "temperature_2m_max": [22.4] * 7, "temperature_2m_min": [12.6] * 7,
                       "precipitation_probability_max": [60, 5, 10, 30, 0, 80, 5]}}

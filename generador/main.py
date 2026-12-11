@@ -25,7 +25,7 @@ import time
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from datos import TZ, ahora, por_horas, precios_pvpc, tiempo  # noqa: E402
+from datos import TZ, ahora, por_horas, precios_pvpc, tiempo, viento_por_horas  # noqa: E402
 from render import PANEL_LOCAL, a_bin, dibujar  # noqa: E402
 
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
@@ -96,12 +96,14 @@ def main():
         sig = bool(precios_sig) and hora >= 19
         dia = fecha + timedelta(days=1) if sig else fecha
         temp, lluvia, iconos = por_horas(horas[dia])
+        viento, viento_dir = viento_por_horas(horas[dia])
         semana = [(ABR[x["fecha"].weekday()], x["icono"], x["max"], x["min"], x["lluvia"])
                   for x in dias if x["fecha"] > dia][:5]
         return {
             "modo": "manana" if sig else "hoy", "hora": hora, "titulo_dia": titulo(dia),
             "precios": precios_sig if sig else precios_dia, "ahora_precio": precios_dia[hora],
             "temp": temp, "lluvia": lluvia, "iconos": iconos, "semana": semana, "panel_local": None,
+            "viento": viento, "viento_dir": viento_dir,
         }, dia
 
     def version(datos):
