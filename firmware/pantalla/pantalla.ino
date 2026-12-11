@@ -10,13 +10,17 @@
  *      estancia, humedad, batería y hora de actualización.
  *   5. Vuelve a dormir hasta la siguiente hora (de noche no se despierta).
  *
- * Botón verde (el de la derecha): pulsación corta = actualizar ya;
+ * Botón verde (el de la derecha): pulsación corta = actualizar ya (y buscar programa nuevo);
  * mantenido 5 segundos = configurar el WiFi (la pantalla explica cómo).
+ *
+ * Una vez al día comprueba si GitHub ha publicado un programa nuevo (firmware/version.txt)
+ * y, si lo hay, se lo instala solo por WiFi (firmware/app.bin) y se reinicia.
  */
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <HTTPUpdate.h>
 #include <WiFiManager.h>
 #include <Wire.h>
 #include <LittleFS.h>
@@ -26,6 +30,7 @@
 #include "TFT_eSPI.h"
 #include "config.h"
 #include "fuente.h"
+#include "version.h"
 
 #ifndef EPAPER_ENABLE
 #error "Falta driver.h con BOARD_SCREEN_COMBO 520 (reTerminal E1001)"
@@ -55,6 +60,7 @@ RTC_DATA_ATTR char versionMostrada[16] = "";
 RTC_DATA_ATTR time_t objetivo = 0;       // a qué hora tocaba despertarse
 RTC_DATA_ATTR int diaLimpieza = -1;      // día del año de la última limpieza en blanco y negro
 RTC_DATA_ATTR uint8_t fallosSeguidos = 0;
+RTC_DATA_ATTR int diaRevision = -1;      // día del año de la última búsqueda de programa nuevo
 
 EPaper epaper;
 static uint8_t* fb = nullptr;   // memoria de la pantalla en modo 4 grises (4 bits por píxel)
@@ -440,6 +446,8 @@ static bool configurarWiFi() {
     "",
     "Tienes " TXT(MINUTOS_CONFIG) " minutos. Para repetirlo más adelante, mantén pulsado",
     "el botón verde (el de la derecha) durante " TXT(SEGUNDOS_PULSACION_CONFIG) " segundos.",
+    "",
+    "Versión del programa: " VERSION_PROGRAMA,
   };
   if (prepararPantalla(true)) {
     pintarMensaje("Configurar el WiFi", lineas, sizeof lineas / sizeof lineas[0]);
@@ -474,6 +482,31 @@ static bool mostrarGuardada(const char* pie, const struct tm* ahora) {
   return ok;
 }
 
+// =====================================================================
+// Actualización del programa por WiFi
+// =====================================================================
+static void revisarPrograma(bool forzar, const struct tm& ahora) {
+  if (strcmp(VERSION_PROGRAMA, "local") == 0) return;  // compilado a mano: no se toca
+  if (!forzar && diaRevision == ahora.tm_yday) return;   // una vez al día, o con el botón
+  diaRevision = ahora.tm_yday;
+  String publicada = descargarTexto(String(URL_BASE) + "firmware/version.txt?t=" + String((uint32_t)time(nullptr)));
+  publicada.trim();
+  LOG.printf("[programa] instalado %s, publicado %s\n", VERSION_PROGRAMA, publicada.c_str());
+  if (publicada.length() < 7 || publicada == VERSION_PROGRAMA) return;
+  if (lect.bateria >= 0 && lect.bateria < 20) {
+    LOG.println("[programa] batería baja: lo intentará otro día");
+    return;
+  }
+  WiFiClientSecure cli;
+  cli.setInsecure();
+  httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  httpUpdate.setLedPin(PIN_LED, LOW);
+  httpUpdate.rebootOnUpdate(true);  // si va bien, se reinicia con el programa nuevo y repinta
+  t_httpUpdate_return r = httpUpdate.update(cli, String(URL_BASE) + "firmware/app.bin?v=" + publicada);
+  LOG.printf("[programa] no se ha actualizado (%d): %s\n", (int)r, httpUpdate.getLastErrorString().c_str());
+  digitalWrite(PIN_LED, HIGH);
+}
+
 void setup() {
   LOG.begin(115200, SERIAL_8N1, 44, 43);
   pinMode(PIN_LED, OUTPUT);
@@ -485,13 +518,15 @@ void setup() {
   esp_sleep_wakeup_cause_t causa = esp_sleep_get_wakeup_cause();
   bool porBoton = causa == ESP_SLEEP_WAKEUP_EXT1;
   bool porReloj = causa == ESP_SLEEP_WAKEUP_TIMER;
-  LOG.printf("\n[inicio] %s\n", porBoton ? "botón" : porReloj ? "reloj" : "encendido");
+  LOG.printf("\n[inicio] %s · programa %s\n", porBoton ? "botón" : porReloj ? "reloj" : "encendido", VERSION_PROGRAMA);
 
   leerSensores();  // lo primero, antes de que el WiFi caliente la placa
   bool forzar = !porReloj;  // al encender o con el botón se pinta siempre
   bool config = (porBoton || !porReloj) && pulsacionLarga();
   LittleFS.begin(true);
 
+  // Con el WiFi apagado no se puede leer la red guardada (y parecería que hay una): se enciende antes
+  WiFi.mode(WIFI_STA);
   WiFiManager wmc;
   bool conectado;
   if (config || !wmc.getWiFiIsSaved()) {
@@ -499,6 +534,8 @@ void setup() {
     forzar = true;
   } else {
     conectado = conectarWiFi();
+    // Recién encendida (o recién instalada), si la red guardada no responde, se ofrece configurarla
+    if (!conectado && !porReloj && !porBoton) conectado = configurarWiFi();
   }
 
   time_t ahora = time(nullptr);
@@ -532,6 +569,8 @@ void setup() {
     }
     dormir(ahora, false);
   }
+
+  revisarPrograma(porBoton, local);  // si hay programa nuevo, se instala y se reinicia
 
   // Imagen de esta hora
   char clave[24];

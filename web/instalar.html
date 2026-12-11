@@ -35,8 +35,9 @@
       <li>Conecta la pantalla al ordenador con el <b>cable USB-C</b> y enciéndela con el interruptor de atrás.</li>
       <li><b>Despiértala</b> pulsando el botón verde de arriba (dormida no se puede instalar) y, enseguida,
         pulsa el botón de esta página y elige el puerto <b>«USB-SERIAL CH340»</b>.</li>
-      <li>La primera vez, marca <b>«Erase device»</b> para borrar el programa de fábrica. Tarda un par de minutos.</li>
-      <li>Al terminar, desenchufa el cable. La pantalla mostrará cómo configurar el WiFi con el móvil.</li>
+      <li>Si viene del programa de fábrica (SenseCraft), marca <b>«Erase device»</b>. Si ya tenía este programa,
+        <b>no lo marques</b>: así conserva el WiFi. Tarda un minuto.</li>
+      <li>Al terminar, desenchufa el cable. Si no tiene WiFi guardado, la pantalla mostrará cómo configurarlo con el móvil.</li>
     </ol>
     <div class="boton">
       <esp-web-install-button manifest="firmware/manifest.json">
@@ -53,6 +54,8 @@
       Entonces vuelve a pulsar el botón de esta página.</p>
     <p><b>Si no aparece ningún puerto:</b> prueba otro cable (algunos solo cargan) u otro puerto USB.
       En Windows 10 o anteriores puede hacer falta el controlador CH341 de WCH.</p>
+    <p><b>Actualizaciones:</b> después de esta instalación, la pantalla busca cada día si hay un programa nuevo y se lo
+      instala sola por WiFi. Pulsando el botón verde también lo comprueba en el momento.</p>
     <p><b>Para volver al programa de Seeed</b> (SenseCraft), se reinstala desde la web de SenseCraft.</p>
   </div>
 </main>
