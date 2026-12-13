@@ -47,7 +47,9 @@ def openmeteo_respuesta(hoy):
                        "wind_direction_10m": [(k * 15) % 360 for k in range(len(times))]},
             "daily": {"time": days, "weather_code": [61, 1, 2, 3, 0, 80, 1],
                       "temperature_2m_max": [22.4] * 7, "temperature_2m_min": [12.6] * 7,
-                      "precipitation_probability_max": [60, 5, 10, 30, 0, 80, 5]}}
+                      "precipitation_probability_max": [60, 5, 10, 30, 0, 80, 5],
+                      "sunrise": [f"{(hoy + timedelta(days=k)).isoformat()}T08:0{k}" for k in range(7)],
+                      "sunset": [f"{(hoy + timedelta(days=k)).isoformat()}T17:4{k}" for k in range(7)]}}
 
 
 class TestPrecios(unittest.TestCase):

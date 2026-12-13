@@ -25,7 +25,7 @@ import time
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from datos import TZ, ahora, por_horas, precios_pvpc, tiempo, viento_por_horas  # noqa: E402
+from datos import TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, tiempo, viento_por_horas  # noqa: E402
 from render import PANEL_LOCAL, a_bin, dibujar  # noqa: E402
 
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
@@ -97,13 +97,16 @@ def main():
         dia = fecha + timedelta(days=1) if sig else fecha
         temp, lluvia, iconos = por_horas(horas[dia])
         viento, viento_dir = viento_por_horas(horas[dia])
+        info = next((x for x in dias if x["fecha"] == dia), None)  # máxima, mínima, amanecer y atardecer
         semana = [(ABR[x["fecha"].weekday()], x["icono"], x["max"], x["min"], x["lluvia"])
                   for x in dias if x["fecha"] > dia][:5]
         return {
             "modo": "manana" if sig else "hoy", "hora": hora, "titulo_dia": titulo(dia),
             "precios": precios_sig if sig else precios_dia, "ahora_precio": precios_dia[hora],
             "temp": temp, "lluvia": lluvia, "iconos": iconos, "semana": semana, "panel_local": None,
-            "viento": viento, "viento_dir": viento_dir,
+            "viento": viento, "viento_dir": viento_dir, "iconos_hora": iconos_por_horas(horas[dia]),
+            "max_min": (info["max"], info["min"]) if info else None,
+            "sol": (info["amanece"], info["atardece"]) if info and info.get("amanece") and info.get("atardece") else None,
         }, dia
 
     def version(datos):

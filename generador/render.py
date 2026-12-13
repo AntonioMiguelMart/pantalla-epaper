@@ -61,6 +61,43 @@ def dibujar(datos):
     f_lbl, f_big = font("SemiBold", 13), font("Bold", 24)
     d.text((W - 24 - d.textlength(lbl, font=f_lbl), 10), lbl, font=f_lbl, fill=DARK)
     d.text((W - 24 - d.textlength(txt, font=f_big), 28), txt, font=f_big, fill=BLACK)
+    # Centro de la cabecera, en dos grupos separados por una línea, centrados en la pantalla
+    # (sin pisar la fecha ni el precio): temperatura (▲ máxima, ▼ mínima) | amanecer y atardecer
+    tmx, tmn = datos.get("max_min") or (round(max(datos["temp"])), round(min(datos["temp"])))
+    f_cl = font("SemiBold", 12)                       # etiquetas
+    f_tb, f_tn = font("Bold", 20), font("SemiBold", 20)  # máxima y mínima
+    f_sh = font("SemiBold", 19)                       # horas del sol
+    temps = [(True, f"{tmx}°", f_tb), (False, f"{tmn}°", f_tn)]
+    ancho_t = max(d.textlength("TEMPERATURA", font=f_cl),
+                  sum(11 + d.textlength(v, font=f) for _, v, f in temps) + 10)
+    sol_horas = datos.get("sol")  # ("8:08", "17:47")
+    soles = [("AMANECE", sol_horas[0]), ("ATARDECE", sol_horas[1])] if sol_horas else []
+    anchos_s = [max(d.textlength(e, font=f_cl), d.textlength(h, font=f_sh)) for e, h in soles]
+    ancho_s = sum(anchos_s) + 12 * (len(soles) - 1) if soles else 0
+    SEP = 26  # espacio para la línea separadora
+    total = ancho_t + (SEP + ancho_s if soles else 0)
+    izq = 24 + d.textlength(datos["titulo_dia"], font=font("Bold", 26)) + 18
+    der = W - 24 - max(d.textlength(lbl, font=f_lbl), d.textlength(txt, font=f_big)) - 18
+    x0 = min(max(W / 2 - total / 2, izq), der - total)
+
+    d.text((x0, 12), "TEMPERATURA", font=f_cl, fill=DARK)
+    x = x0
+    for arriba, valor, f_v in temps:
+        ty = 39
+        if arriba:
+            d.polygon([(x, ty + 5), (x + 8, ty + 5), (x + 4, ty - 3)], fill=BLACK)
+        else:
+            d.polygon([(x, ty - 3), (x + 8, ty - 3), (x + 4, ty + 5)], fill=BLACK)
+        d.text((x + 11, 29), valor, font=f_v, fill=BLACK)
+        x += 11 + d.textlength(valor, font=f_v) + 10
+    if soles:
+        xl = x0 + ancho_t + SEP / 2
+        d.line([(xl, 14), (xl, 52)], fill=LIGHT, width=2)
+        x = x0 + ancho_t + SEP
+        for (etiqueta, hhmm), a in zip(soles, anchos_s):
+            d.text((x, 12), etiqueta, font=f_cl, fill=DARK)
+            d.text((x, 30), hhmm, font=f_sh, fill=BLACK)
+            x += a + 12
 
     # ---------- Eje horario común ----------
     X0, X1 = 58, 776
@@ -70,7 +107,7 @@ def dibujar(datos):
         return X0 + h * SLOT + SLOT / 2
 
     # ---------- Gráfica de precios ----------
-    y0, y1 = 88, 212  # deja sitio encima de las barras para el precio y la marca de "ahora"
+    y0, y1 = 88, 232  # deja sitio encima de las barras para el precio y la marca de "ahora"
     # Escala con margen: la barra más alta llega como mucho al 87 % de la altura, para que su precio
     # y la marca de "ahora" no choquen con la cabecera
     vmax = max(0.45, math.ceil(max(P) * 1.15 * 20) / 20)
@@ -170,78 +207,70 @@ def dibujar(datos):
         d.ellipse([x, yy + 4, x + 8, yy + 12], fill=col)
 
     # ---------- Tiempo del día mostrado, por horas ----------
-    # Todo alineado con las barras de precio: iconos cada 3 h; temperatura y viento de cada hora;
-    # flecha de dirección del viento cada 3 h; lluvia en barras. Las horas pasadas, en gris.
-    Y_ICONO, Y_TEMP, Y_FLECHA, Y_VIENTO = 252, 268, 293, 302
-    RB, RH = 382, 40  # base y altura máxima de las barras de lluvia
-    d.text((24, 240), "HOY" if hoy else datos["titulo_dia"][:3].upper(), font=font("SemiBold", 11), fill=BLACK)
-    for h, tipo in sorted(ICONOS.items()):
-        icono(tipo, xc(h), Y_ICONO, k=0.7)
+    # Alineado con las barras de precio: icono, temperatura y probabilidad de lluvia de cada hora;
+    # viento por tramos de 3 horas (el máximo del tramo). Lo que ya ha pasado, en gris.
+    Y_ICONO, Y_TEMP, Y_LLUVIA, Y_VIENTO = 273, 292, 317, 354
+    d.text((24, Y_ICONO - 6), "HOY" if hoy else datos["titulo_dia"][:3].upper(), font=font("SemiBold", 11), fill=BLACK)
+    iconos_hora = datos.get("iconos_hora")
+    if iconos_hora:
+        for h, tipo in enumerate(iconos_hora):
+            icono(tipo, xc(h), Y_ICONO, k=0.62)
+    else:
+        for h, tipo in sorted(ICONOS.items()):
+            icono(tipo, xc(h), Y_ICONO, k=0.7)
 
     t_red = [round(t) for t in TEMP]
     for h, t in enumerate(t_red):  # la máxima y la mínima, en negrita
         pasada = hoy and h < HORA
-        fl = font("Bold", 13) if t in (max(t_red), min(t_red)) else font("SemiBold", 13)
+        fl = font("Bold", 15) if t in (max(t_red), min(t_red)) else font("SemiBold", 15)
         lab = f"{t}°"
         d.text((xc(h) - d.textlength(lab, font=fl) / 2 + 2, Y_TEMP), lab, font=fl, fill=LIGHT if pasada else BLACK)
+
+    def flecha(cx_, cy_, grados, col, t=1.0):
+        """Flecha hacia donde sopla el viento (grados = de dónde viene, como en meteorología)."""
+        ang = math.radians((grados + 180) % 360)
+        dx, dy = math.sin(ang), -math.cos(ang)
+        px_, py_ = -dy, dx
+        d.polygon([(cx_ + dx * 7 * t, cy_ + dy * 7 * t),
+                   (cx_ - dx * 5 * t + px_ * 5 * t, cy_ - dy * 5 * t + py_ * 5 * t),
+                   (cx_ - dx * 2 * t, cy_ - dy * 2 * t),
+                   (cx_ - dx * 5 * t - px_ * 5 * t, cy_ - dy * 5 * t - py_ * 5 * t)], fill=col)
+
+    TRAMOS = range(0, 24, 3)
+    f_num, f_num_b, f_uni = font("SemiBold", 12), font("Bold", 12), font("Medium", 10)
+    # separadores finos entre tramos
+    for b in TRAMOS[1:]:
+        xs = X0 + b * SLOT
+        for yy in range(Y_VIENTO - 2, Y_VIENTO + 14, 4):
+            d.point((xs, yy), fill=LIGHT)
 
     VIENTO = datos.get("viento")  # km/h de cada hora
     if VIENTO:
         DIR = datos.get("viento_dir") or [None] * 24  # de dónde viene, en grados
-        desde_v = HORA if hoy else 0
-        vmax_dia = round(max(VIENTO[desde_v:] or VIENTO))  # el máximo de lo que queda de día, en negrita
-
-        def flecha(cx_, cy_, grados, col, t=1.0):
-            """Flecha hacia donde sopla el viento (grados = de dónde viene, como en meteorología)."""
-            ang = math.radians((grados + 180) % 360)
-            dx, dy = math.sin(ang), -math.cos(ang)
-            px_, py_ = -dy, dx
-            d.polygon([(cx_ + dx * 7 * t, cy_ + dy * 7 * t),
-                       (cx_ - dx * 5 * t + px_ * 5 * t, cy_ - dy * 5 * t + py_ * 5 * t),
-                       (cx_ - dx * 2 * t, cy_ - dy * 2 * t),
-                       (cx_ - dx * 5 * t - px_ * 5 * t, cy_ - dy * 5 * t - py_ * 5 * t)], fill=col)
-
-        for h, vv in enumerate(VIENTO):
-            v = round(vv)
-            pasada = hoy and h < HORA
+        maximos = [round(max(VIENTO[b:b + 3])) for b in TRAMOS]
+        futuros = [m for b, m in zip(TRAMOS, maximos) if not (hoy and b + 3 <= HORA)]
+        v_top = max(futuros or maximos)
+        for b, v in zip(TRAMOS, maximos):
+            pasada = hoy and b + 3 <= HORA
             col = LIGHT if pasada else BLACK
-            fv = font("Bold", 13) if (not pasada and v == vmax_dia) else font("SemiBold", 13)
-            d.text((xc(h) - d.textlength(f"{v}", font=fv) / 2, Y_VIENTO), f"{v}", font=fv, fill=col)
-            if h % 3 == 0 and DIR[h] is not None:
-                flecha(xc(h), Y_FLECHA, DIR[h], col, t=0.8)
-        d.text((24, Y_FLECHA - 2), "viento", font=f_ax, fill=BLACK)
-        d.text((24, Y_VIENTO + 3), "km/h", font=f_ax, fill=BLACK)
-    else:  # sin datos de viento: curva de temperatura
-        tmin, tmax = min(TEMP), max(TEMP)
-        ya, yb = 290, 314
+            fv = f_num_b if (not pasada and v == v_top) else f_num
+            ancho = 13 + d.textlength(f"{v}", font=fv) + d.textlength(" km/h", font=f_uni)
+            x = xc(b + 1) - ancho / 2
+            if DIR[b + 1] is not None:
+                flecha(x + 4, Y_VIENTO + 7, DIR[b + 1], col, t=0.72)
+            d.text((x + 13, Y_VIENTO), f"{v}", font=fv, fill=col)
+            d.text((x + 13 + d.textlength(f"{v}", font=fv), Y_VIENTO + 2), " km/h", font=f_uni, fill=col)
+        d.text((24, Y_VIENTO + 1), "viento", font=f_ax, fill=BLACK)
 
-        def yt(t):
-            return yb - (t - tmin) / max(tmax - tmin, 1) * (yb - ya)
-
-        pts = [(xc(h), yt(t)) for h, t in enumerate(TEMP)]
-        corte = HORA if hoy else 0
-        if corte:
-            d.line(pts[:corte + 1], fill=LIGHT, width=3)
-        d.line(pts[corte:], fill=BLACK, width=3)
-        for h in (TEMP.index(tmin), TEMP.index(tmax)):
-            x, yy = pts[h]
-            d.ellipse([x - 4, yy - 4, x + 4, yy + 4], fill=BLACK)
-        d.text((24, 296), "°C", font=f_ax, fill=BLACK)
-
-    d.text((24, RB - 16), "lluvia", font=f_ax, fill=BLACK)
+    # Probabilidad de lluvia de cada hora (%); 0 en gris, 50 % o más en negrita
     for h, ll in enumerate(LLUVIA):
-        if ll:
-            d.rectangle([xc(h) - bw / 2, RB - RH * ll / 100, xc(h) + bw / 2, RB], fill=LIGHT)
-    if max(LLUVIA) > 0:
-        hm = LLUVIA.index(max(LLUVIA))
-        lab = f"{round(max(LLUVIA))} %"
-        f_ll = font("SemiBold", 12)
-        y_ll = max(RB - RH * max(LLUVIA) / 100 - 15, Y_VIENTO + 18)  # sin pisar la fila del viento
-        d.text((xc(hm) - d.textlength(lab, font=f_ll) / 2, y_ll), lab, font=f_ll, fill=BLACK)
-    d.line([(X0, RB), (X1, RB)], fill=LIGHT, width=1)
-    if hoy:
-        for yy in range(Y_VIENTO + 18, RB, 5):
-            d.line([(xc(HORA), yy), (xc(HORA), yy + 2)], fill=DARK, width=1)
+        ll = round(ll)
+        pasada = hoy and h < HORA
+        col = LIGHT if (pasada or ll == 0) else BLACK
+        fl = font("Bold", 15) if (ll >= 50 and not pasada) else font("SemiBold", 15)
+        d.text((xc(h) - d.textlength(f"{ll}", font=fl) / 2, Y_LLUVIA), f"{ll}", font=fl, fill=col)
+    gota(24, Y_LLUVIA + 2, col=DARK)
+    d.text((36, Y_LLUVIA + 3), "%", font=f_ax, fill=BLACK)
 
     # ---------- Próximos días ----------
     d.line([(24, 392), (776, 392)], fill=LIGHT, width=1)
@@ -316,13 +345,18 @@ def ejemplo(modo="hoy", hora=9):
     viento = [6, 5, 5, 4, 4, 5, 6, 8, 11, 14, 17, 19, 22, 24, 25, 23, 20, 16, 12, 10, 9, 8, 7, 6]
     v_dir = [300, 300, 290, 290, 280, 280, 270, 250, 200, 160, 140, 120, 110, 110, 100, 100, 110, 120, 140, 200,
              260, 280, 290, 300]
+    ih_hoy = (["luna"] * 6 + ["luna_nubes"] * 2 + ["poco_nuboso"] * 2 + ["nubes"] * 3 + ["lluvia"] * 3
+              + ["nubes"] * 2 + ["poco_nuboso"] + ["luna_nubes"] * 2 + ["luna"] * 3)
+    ih_man = (["luna_nubes"] * 3 + ["nubes"] * 3 + ["lluvia"] * 4 + ["nubes"] * 3 + ["poco_nuboso"] * 2
+              + ["sol"] * 3 + ["luna"] * 6)
     base = {"modo": modo, "hora": hora, "ahora_precio": hoy_p[hora], "viento": viento, "viento_dir": v_dir,
+            "sol": ("8:08", "17:47"),
             "panel_local": {"temp": 21.4, "hum": 58, "bat": 87, "hora": f"{hora:02d}:02"}}
     if modo == "hoy":
         return {**base, "titulo_dia": "Lunes 26 oct", "precios": hoy_p, "temp": t_hoy, "lluvia": ll_hoy,
-                "iconos": i_hoy, "semana": semana[:5]}
+                "iconos": i_hoy, "iconos_hora": ih_hoy, "semana": semana[:5]}
     return {**base, "titulo_dia": "Martes 27 oct", "precios": man_p, "temp": t_man, "lluvia": ll_man,
-            "iconos": i_man, "semana": semana[1:6]}
+            "iconos": i_man, "iconos_hora": ih_man, "semana": semana[1:6]}
 
 
 if __name__ == "__main__":

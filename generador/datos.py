@@ -127,11 +127,19 @@ def icono_wmo(code, es_dia=True):
     return "lluvia"  # llovizna, lluvia, chubascos, nieve y tormenta
 
 
+def _hora_corta(iso):
+    """'2026-12-13T08:06' -> '8:06' (None si no hay dato)."""
+    if not iso:
+        return None
+    t = datetime.fromisoformat(iso)
+    return f"{t.hour}:{t.minute:02d}"
+
+
 def tiempo():
     q = urllib.parse.urlencode({
         "latitude": LAT, "longitude": LON, "timezone": "Europe/Madrid", "forecast_days": 7,
         "hourly": "temperature_2m,precipitation_probability,weather_code,is_day,wind_speed_10m,wind_direction_10m",
-        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
     })
     j = _get_json(f"https://api.open-meteo.com/v1/forecast?{q}")
     hh = j["hourly"]
@@ -155,6 +163,8 @@ def tiempo():
             "max": round(dd["temperature_2m_max"][i]),
             "min": round(dd["temperature_2m_min"][i]),
             "lluvia": dd["precipitation_probability_max"][i] or 0,
+            "amanece": _hora_corta((dd.get("sunrise") or [None] * len(dd["time"]))[i]),
+            "atardece": _hora_corta((dd.get("sunset") or [None] * len(dd["time"]))[i]),
         })
     return horas, dias
 
@@ -171,6 +181,16 @@ def por_horas(horas_dia):
         if h % 3 == 0:
             iconos[h] = x["icono"]
     return temp, lluvia, iconos
+
+
+def iconos_por_horas(horas_dia):
+    """Icono del tiempo de cada una de las 24 horas."""
+    out, ultimo = [], None
+    for h in range(24):
+        x = horas_dia.get(h) or ultimo or next(iter(horas_dia.values()))
+        ultimo = x
+        out.append(x["icono"])
+    return out
 
 
 def viento_por_horas(horas_dia):
