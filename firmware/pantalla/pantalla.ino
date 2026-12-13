@@ -12,6 +12,8 @@
  *
  * Botón verde (el de la derecha): pulsación corta = actualizar ya (y buscar programa nuevo);
  * mantenido 5 segundos = configurar el WiFi (la pantalla explica cómo).
+ * Botones de la izquierda: cambian entre la vista normal y el mapa del tiempo del sureste
+ * (mapa.bin). Desde el mapa se vuelve pulsando otra vez o, sola, en la siguiente actualización.
  *
  * Una vez al día comprueba si GitHub ha publicado un programa nuevo (firmware/version.txt)
  * y, si lo hay, se lo instala solo por WiFi (firmware/app.bin) y se reinicia.
@@ -38,6 +40,10 @@
 
 // ---------- Pines del reTerminal E1001 (wiki de Seeed) ----------
 static const int PIN_BOTON_VERDE = 3;   // KEY0, el de la derecha; despierta al ESP32
+static const int PIN_BOTON_CENTRO = 4;  // KEY1
+static const int PIN_BOTON_IZQ = 5;     // KEY2
+static const uint64_t MASCARA_MAPA = (1ULL << PIN_BOTON_CENTRO) | (1ULL << PIN_BOTON_IZQ);
+static const uint64_t MASCARA_BOTONES = (1ULL << PIN_BOTON_VERDE) | MASCARA_MAPA;
 static const int PIN_LED = 6;           // LED, se enciende con LOW
 static const int PIN_BAT_ADC = 1;       // tensión de la batería / 2
 static const int PIN_BAT_ACTIVAR = 21;  // activa el divisor para medir la batería
@@ -61,6 +67,7 @@ RTC_DATA_ATTR time_t objetivo = 0;       // a qué hora tocaba despertarse
 RTC_DATA_ATTR int diaLimpieza = -1;      // día del año de la última limpieza en blanco y negro
 RTC_DATA_ATTR uint8_t fallosSeguidos = 0;
 RTC_DATA_ATTR int diaRevision = -1;      // día del año de la última búsqueda de programa nuevo
+RTC_DATA_ATTR bool enMapa = false;       // la pantalla está mostrando el mapa
 
 EPaper epaper;
 static uint8_t* fb = nullptr;   // memoria de la pantalla en modo 4 grises (4 bits por píxel)
@@ -411,12 +418,20 @@ static time_t siguienteDespertar(time_t ahora) {
   return mejor ? mejor : ahora + 3600;
 }
 
+static bool algunBotonPulsado() {
+  return digitalRead(PIN_BOTON_VERDE) == LOW || digitalRead(PIN_BOTON_CENTRO) == LOW ||
+         digitalRead(PIN_BOTON_IZQ) == LOW;
+}
+
 static void dormirSegundos(uint64_t segundos) {
-  while (digitalRead(PIN_BOTON_VERDE) == LOW) delay(10);  // que no se despierte solo al soltarlo
+  uint32_t t0 = millis();
+  while (algunBotonPulsado() && millis() - t0 < 10000) delay(10);  // que no se despierte solo al soltarlo
   LOG.flush();
-  rtc_gpio_pullup_en((gpio_num_t)PIN_BOTON_VERDE);
-  rtc_gpio_pulldown_dis((gpio_num_t)PIN_BOTON_VERDE);
-  esp_sleep_enable_ext1_wakeup(1ULL << PIN_BOTON_VERDE, ESP_EXT1_WAKEUP_ANY_LOW);
+  for (int pin : {PIN_BOTON_VERDE, PIN_BOTON_CENTRO, PIN_BOTON_IZQ}) {
+    rtc_gpio_pullup_en((gpio_num_t)pin);
+    rtc_gpio_pulldown_dis((gpio_num_t)pin);
+  }
+  esp_sleep_enable_ext1_wakeup(MASCARA_BOTONES, ESP_EXT1_WAKEUP_ANY_LOW);
   esp_sleep_enable_timer_wakeup(segundos * 1000000ULL);
   esp_deep_sleep_start();
 }
@@ -497,6 +512,7 @@ static bool mostrarGuardada(const char* pie, const struct tm* ahora) {
     copiarImagen(bin);
     pintarRecuadro(pie);
     refrescar();
+    enMapa = false;
   }
   free(bin);
   return ok;
@@ -531,18 +547,26 @@ void setup() {
   LOG.begin(115200, SERIAL_8N1, 44, 43);
   pinMode(PIN_LED, OUTPUT);
   digitalWrite(PIN_LED, HIGH);
-  pinMode(PIN_BOTON_VERDE, INPUT);  // ya tiene resistencia a positivo en la placa
+  pinMode(PIN_BOTON_VERDE, INPUT);  // ya tienen resistencia a positivo en la placa
+  pinMode(PIN_BOTON_CENTRO, INPUT);
+  pinMode(PIN_BOTON_IZQ, INPUT);
   setenv("TZ", ZONA_HORARIA, 1);
   tzset();
 
   esp_sleep_wakeup_cause_t causa = esp_sleep_get_wakeup_cause();
-  bool porBoton = causa == ESP_SLEEP_WAKEUP_EXT1;
+  uint64_t botones = causa == ESP_SLEEP_WAKEUP_EXT1 ? esp_sleep_get_ext1_wakeup_status() : 0;
+  bool porBoton = (botones & (1ULL << PIN_BOTON_VERDE)) != 0;  // el verde
+  bool porMapa = (botones & MASCARA_MAPA) != 0;                 // uno de la izquierda
   bool porReloj = causa == ESP_SLEEP_WAKEUP_TIMER;
-  LOG.printf("\n[inicio] %s · programa %s\n", porBoton ? "botón" : porReloj ? "reloj" : "encendido", VERSION_PROGRAMA);
+  // Con un botón de la izquierda se cambia de vista; con el reloj, el verde o al encender, vista normal
+  bool verMapa = porMapa && !enMapa;
+  LOG.printf("\n[inicio] %s · programa %s\n",
+             porMapa ? (verMapa ? "botón: mapa" : "botón: vuelta") : porBoton ? "botón" : porReloj ? "reloj" : "encendido",
+             VERSION_PROGRAMA);
 
   leerSensores();  // lo primero, antes de que el WiFi caliente la placa
   bool forzar = !porReloj;  // al encender o con el botón se pinta siempre
-  bool config = (porBoton || !porReloj) && pulsacionLarga();
+  bool config = !porMapa && (porBoton || !porReloj) && pulsacionLarga();
   LittleFS.begin(true);
 
   // Con el WiFi apagado no se puede leer la red guardada (y parecería que hay una): se enciende antes
@@ -555,7 +579,7 @@ void setup() {
   } else {
     conectado = conectarWiFi();
     // Recién encendida (o recién instalada), si la red guardada no responde, se ofrece configurarla
-    if (!conectado && !porReloj && !porBoton) conectado = configurarWiFi();
+    if (!conectado && !porReloj && !porBoton && !porMapa) conectado = configurarWiFi();
   }
 
   time_t ahora = time(nullptr);
@@ -564,8 +588,9 @@ void setup() {
   struct tm local;
   localtime_r(&ahora, &local);
 
-  // Despertar adelantado (el reloj interno se desvía un poco): se vuelve a dormir hasta su hora
-  if (porReloj && horaOk && objetivo && ahora < objetivo - 90) {
+  // Despertar adelantado (el reloj interno se desvía un poco): se vuelve a dormir hasta su hora.
+  // Si estaba en el mapa, este despertar sí sirve para volver a la vista normal.
+  if (porReloj && horaOk && objetivo && ahora < objetivo - 90 && !enMapa) {
     LOG.println("[inicio] me he despertado antes de tiempo");
     apagarWiFi();
     dormirSegundos(objetivo - ahora);
@@ -592,7 +617,7 @@ void setup() {
 
   revisarPrograma(porBoton, local);  // si hay programa nuevo, se instala y se reinicia
 
-  // Imagen de esta hora
+  // Imagen de esta hora (o el mapa)
   char clave[24];
   strftime(clave, sizeof clave, "%Y-%m-%d_%H", &local);
   String indice = descargarTexto(String(URL_BASE) + "indice.txt?t=" + String((uint32_t)ahora));
@@ -608,13 +633,23 @@ void setup() {
     String k = linea.substring(0, esp), v = linea.substring(esp + 1);
     v.trim();
     if (k == "actual" && version == "") version = v;
-    if (k == clave) {
+    if (verMapa && k == "mapa") {
+      ruta = "mapa.bin";
+      version = v;
+      break;
+    }
+    if (!verMapa && k == clave) {
       ruta = "horas/" + k + ".bin";
       version = v;
       break;
     }
   }
+  if (verMapa && ruta != "mapa.bin") {
+    LOG.println("[mapa] no está publicado: se queda la vista normal");
+    verMapa = false;
+  }
   LOG.printf("[imagen] %s versión %s\n", ruta.c_str(), version.c_str());
+  if (porMapa || enMapa) forzar = true;  // al entrar en el mapa o al volver de él siempre se pinta
 
   bool nueva = version == "" || strcmp(version.c_str(), versionMostrada) != 0 || strcmp(clave, claveMostrada) != 0;
   if (!forzar && !nueva) {
@@ -628,8 +663,17 @@ void setup() {
   String url = String(URL_BASE) + ruta + "?v=" + (version.length() ? version : String((uint32_t)ahora));
   bool ok = bin && descargar(url, bin, TAM_BIN, len) && len == TAM_BIN;
   strftime(pie, sizeof pie, "Actualizado %H:%M", &local);
-  if (ok) {
+  if (ok && verMapa) {
     fallosSeguidos = 0;
+    if (prepararPantalla(false)) {
+      copiarImagen(bin);  // el mapa va tal cual, sin el recuadro
+      refrescar();
+      enMapa = true;
+      strlcpy(claveMostrada, "mapa", sizeof claveMostrada);  // así la próxima actualización vuelve a precios
+    }
+  } else if (ok) {
+    fallosSeguidos = 0;
+    enMapa = false;
     File f = LittleFS.open("/ultima.bin", "w");
     if (f) {
       f.write(bin, TAM_BIN);

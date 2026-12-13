@@ -109,6 +109,13 @@ class TestPrecios(unittest.TestCase):
         self.assertIn("REData", motivo)
 
 
+def openmeteo_mapa(hoy):
+    days = [(hoy + timedelta(days=k)).isoformat() for k in range(3)]
+    return {"daily": {"time": days, "weather_code": [1, 61, 3], "temperature_2m_max": [21.4, 18.0, 19.0],
+                      "temperature_2m_min": [9.6, 8.0, 7.0], "precipitation_probability_max": [10, 70, 20],
+                      "wind_speed_10m_max": [14.0, 30.0, 20.0]}}
+
+
 class TestMain(unittest.TestCase):
     avisos = []
 
@@ -116,6 +123,9 @@ class TestMain(unittest.TestCase):
         hoy = momento.date()
 
         def falso(url, headers=None, timeout=30):
+            if "open-meteo" in url and "%2C" in url.split("latitude=")[1].split("&")[0]:
+                n = url.split("latitude=")[1].split("&")[0].count("%2C") + 1
+                return [openmeteo_mapa(hoy) for _ in range(n)]
             if "open-meteo" in url:
                 return openmeteo_respuesta(hoy)
             dia = date.fromisoformat(url.split("start_date=")[1][:10])
@@ -139,9 +149,11 @@ class TestMain(unittest.TestCase):
             with open(os.path.join(tmp, "indice.txt"), encoding="utf-8") as fh:
                 indice = [l.split() for l in fh.read().splitlines()]
             self.assertEqual(indice[0][0], "actual")
-            for clave, _ in indice[1:]:
+            for clave, _ in [x for x in indice[1:] if x[0] != "mapa"]:
                 self.assertEqual(os.path.getsize(os.path.join(tmp, "horas", f"{clave}.bin")), W * H // 4)
-            self.indice = [c for c, _ in indice[1:]]
+            self.indice = [c for c, _ in indice[1:] if c != "mapa"]
+            self.assertIn("mapa", [c for c, _ in indice])
+            self.assertEqual(os.path.getsize(os.path.join(tmp, "mapa.bin")), W * H // 4)
         return estado, tam, img.size, grises
 
     def test_manana_por_la_mañana_modo_hoy(self):

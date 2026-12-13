@@ -35,6 +35,80 @@ def ventana(precios, desde=0, n=3, peor=False):
     return (max if peor else min)(m)
 
 
+def limon(d, cx, cy, k=1.0):
+    """Limón de unos 26 px: cuerpo ovalado con un pezón en cada punta, inclinado, con hoja."""
+    ang = math.radians(-20)
+    ca, sa = math.cos(ang), math.sin(ang)
+
+    def rot(x, y):
+        return cx + x * ca - y * sa, cy + x * sa + y * ca
+
+    pts = []
+    for i in range(72):
+        t = 2 * math.pi * i / 72
+        rx = 10.5 * k * (1 + 0.32 * abs(math.cos(t)) ** 14)  # puntas marcadas
+        pts.append(rot(rx * math.cos(t), 7.5 * k * math.sin(t)))
+    d.polygon(pts, fill=LIGHT, outline=BLACK, width=2)
+    d.arc([*rot(-6 * k, -4 * k), *rot(2 * k, 2 * k)], 190, 260, fill=WHITE, width=2)  # brillo
+    # Hoja en la punta derecha: dos arcos que se juntan en punta, y el rabito
+    base = rot(13 * k, -1 * k)
+    hoja = []
+    for i in range(13):
+        t = i / 12
+        hoja.append((base[0] + 12 * k * t, base[1] - 10 * k * t - 4 * k * math.sin(math.pi * t)))
+    for i in range(12, -1, -1):
+        t = i / 12
+        hoja.append((base[0] + 12 * k * t, base[1] - 10 * k * t + 3 * k * math.sin(math.pi * t)))
+    d.polygon(hoja, fill=DARK, outline=BLACK)
+    d.line([base, (base[0] + 9 * k, base[1] - 7.5 * k)], fill=LIGHT, width=1)  # nervio
+
+
+def iconos_para(d):
+    """Funciones de dibujo de iconos (icono del tiempo y gota) sobre el ImageDraw d."""
+    def sol(cx, cy, r):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=BLACK)
+        for k in range(8):
+            a = k * math.pi / 4
+            d.line([(cx + math.cos(a) * (r + 2), cy + math.sin(a) * (r + 2)),
+                    (cx + math.cos(a) * (r + 5), cy + math.sin(a) * (r + 5))], fill=BLACK, width=2)
+
+    def luna(cx, cy, r):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=BLACK)
+        d.ellipse([cx - r + r * 0.7, cy - r - r * 0.3, cx + r + r * 0.7, cy + r - r * 0.3], fill=WHITE)
+
+    def nube(cx, cy, s, col=DARK):
+        partes = [(cx - s * 0.55, cy - s * 0.05, s * 0.38), (cx - s * 0.1, cy - s * 0.3, s * 0.5),
+                  (cx + s * 0.45, cy - s * 0.05, s * 0.38)]
+        caja = [cx - s * 0.95, cy - s * 0.1, cx + s * 0.85, cy + s * 0.35]
+        for (px, py, r) in partes:
+            d.ellipse([px - r - 2, py - r - 2, px + r + 2, py + r + 2], fill=BLACK)
+        d.rounded_rectangle([caja[0] - 2, caja[1] - 2, caja[2] + 2, caja[3] + 2], radius=int(s * 0.2), fill=BLACK)
+        for (px, py, r) in partes:
+            d.ellipse([px - r, py - r, px + r, py + r], fill=col)
+        d.rounded_rectangle(caja, radius=int(s * 0.2), fill=col)
+
+    def icono(tipo, cx, cy, k=1.0):
+        if tipo == "sol":
+            sol(cx, cy, 9 * k)
+        elif tipo == "luna":
+            luna(cx, cy, 8 * k)
+        elif tipo == "luna_nubes":
+            luna(cx - 5 * k, cy - 5 * k, 7 * k); nube(cx + 5 * k, cy + 5 * k, 12 * k, col=WHITE)
+        elif tipo == "poco_nuboso":
+            sol(cx - 5 * k, cy - 6 * k, 8 * k); nube(cx + 6 * k, cy + 6 * k, 13 * k, col=WHITE)
+        elif tipo == "nubes":
+            nube(cx, cy, 17 * k, col=LIGHT)
+        else:  # lluvia
+            nube(cx, cy - 5 * k, 16 * k, col=DARK)
+            for o in (-8, 0, 8):
+                d.line([(cx + o * k, cy + 9 * k), (cx + o * k - 4 * k, cy + 17 * k)], fill=BLACK, width=2)
+
+    def gota(x, yy, col=DARK):
+        d.polygon([(x + 4, yy), (x, yy + 7), (x + 8, yy + 7)], fill=col)
+        d.ellipse([x, yy + 4, x + 8, yy + 12], fill=col)
+    return icono, gota
+
+
 def dibujar(datos):
     modo = datos["modo"]
     hoy = modo == "hoy"
@@ -90,6 +164,17 @@ def dibujar(datos):
             d.text((x + (a - d.textlength(etiqueta, font=f_cl)) / 2, 12), etiqueta, font=f_cl, fill=DARK)
             d.text((x + (a - d.textlength(hhmm, font=f_sh)) / 2, 30), hhmm, font=f_sh, fill=BLACK)
             x += a + 14
+
+    # Localidad en el centro, entre la fecha y el bloque de la derecha
+    lugar = datos.get("lugar")
+    if lugar:
+        f_lu = font("SemiBold", 18)
+        wl = 40 + d.textlength(lugar, font=f_lu)
+        izq = 24 + d.textlength(datos["titulo_dia"], font=font("Bold", 26)) + 16
+        der = x0 - 16
+        xl = min(max(W / 2 - wl / 2, izq), der - wl)
+        limon(d, xl + 12, 39, k=1.15)
+        d.text((xl + 40, 27), lugar, font=f_lu, fill=BLACK)
 
     # ---------- Eje horario común ----------
     X0, X1 = 58, 776
@@ -151,48 +236,7 @@ def dibujar(datos):
         d.text((xc(h) - d.textlength(lab, font=f_h) / 2, y1 + 5), lab, font=f_h,
                fill=LIGHT if hoy and h < HORA else BLACK)
 
-    # ---------- Iconos ----------
-    def sol(cx, cy, r):
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=BLACK)
-        for k in range(8):
-            a = k * math.pi / 4
-            d.line([(cx + math.cos(a) * (r + 2), cy + math.sin(a) * (r + 2)),
-                    (cx + math.cos(a) * (r + 5), cy + math.sin(a) * (r + 5))], fill=BLACK, width=2)
-
-    def luna(cx, cy, r):
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=BLACK)
-        d.ellipse([cx - r + r * 0.7, cy - r - r * 0.3, cx + r + r * 0.7, cy + r - r * 0.3], fill=WHITE)
-
-    def nube(cx, cy, s, col=DARK):
-        partes = [(cx - s * 0.55, cy - s * 0.05, s * 0.38), (cx - s * 0.1, cy - s * 0.3, s * 0.5),
-                  (cx + s * 0.45, cy - s * 0.05, s * 0.38)]
-        caja = [cx - s * 0.95, cy - s * 0.1, cx + s * 0.85, cy + s * 0.35]
-        for (px, py, r) in partes:
-            d.ellipse([px - r - 2, py - r - 2, px + r + 2, py + r + 2], fill=BLACK)
-        d.rounded_rectangle([caja[0] - 2, caja[1] - 2, caja[2] + 2, caja[3] + 2], radius=int(s * 0.2), fill=BLACK)
-        for (px, py, r) in partes:
-            d.ellipse([px - r, py - r, px + r, py + r], fill=col)
-        d.rounded_rectangle(caja, radius=int(s * 0.2), fill=col)
-
-    def icono(tipo, cx, cy, k=1.0):
-        if tipo == "sol":
-            sol(cx, cy, 9 * k)
-        elif tipo == "luna":
-            luna(cx, cy, 8 * k)
-        elif tipo == "luna_nubes":
-            luna(cx - 5 * k, cy - 5 * k, 7 * k); nube(cx + 5 * k, cy + 5 * k, 12 * k, col=WHITE)
-        elif tipo == "poco_nuboso":
-            sol(cx - 5 * k, cy - 6 * k, 8 * k); nube(cx + 6 * k, cy + 6 * k, 13 * k, col=WHITE)
-        elif tipo == "nubes":
-            nube(cx, cy, 17 * k, col=LIGHT)
-        else:  # lluvia
-            nube(cx, cy - 5 * k, 16 * k, col=DARK)
-            for o in (-8, 0, 8):
-                d.line([(cx + o * k, cy + 9 * k), (cx + o * k - 4 * k, cy + 17 * k)], fill=BLACK, width=2)
-
-    def gota(x, yy, col=DARK):
-        d.polygon([(x + 4, yy), (x, yy + 7), (x + 8, yy + 7)], fill=col)
-        d.ellipse([x, yy + 4, x + 8, yy + 12], fill=col)
+    icono, gota = iconos_para(d)
 
     # ---------- Tiempo del día mostrado, por horas ----------
     # Alineado con las barras de precio: icono, temperatura y probabilidad de lluvia de cada hora;

@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from datos import TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, tiempo, viento_por_horas  # noqa: E402
 from avisos import aviso_para, avisos_zona  # noqa: E402
 from render import PANEL_LOCAL, a_bin, dibujar  # noqa: E402
+from mapa import datos_mapa, dibujar_mapa  # noqa: E402
 
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 ABR = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
@@ -111,7 +112,7 @@ def main():
             "precios": precios_sig if sig else precios_dia, "ahora_precio": precios_dia[hora],
             "temp": temp, "lluvia": lluvia, "iconos": iconos, "semana": semana, "panel_local": None,
             "viento": viento, "viento_dir": viento_dir, "iconos_hora": iconos_por_horas(horas[dia]),
-            "max_min": (info["max"], info["min"]) if info else None, "aviso": aviso,
+            "max_min": (info["max"], info["min"]) if info else None, "aviso": aviso, "lugar": "Alquerías",
             "sol": (info["amanece"], info["atardece"]) if info and info.get("amanece") and info.get("atardece") else None,
         }, dia
 
@@ -129,6 +130,18 @@ def main():
     with open(os.path.join(args.salida, "pantalla.bin"), "wb") as fh:
         fh.write(binario)
     indice = [f"actual {version(datos)}"]
+
+    # Vista del mapa del sureste (botones de la izquierda de la pantalla), del mismo día que la actual
+    try:
+        d_mapa = datos_mapa(dia, titulo(dia), modo, generado)
+        if d_mapa["lugares"]:
+            img_mapa = dibujar_mapa(d_mapa)
+            img_mapa.save(os.path.join(args.salida, "mapa.png"))
+            with open(os.path.join(args.salida, "mapa.bin"), "wb") as fh:
+                fh.write(a_bin(img_mapa))
+            indice.append(f"mapa {version({k: v for k, v in d_mapa.items() if k != 'generado'})}")
+    except Exception as e:  # noqa: BLE001 — sin mapa, la pantalla sigue funcionando
+        print(f"Mapa no disponible: {type(e).__name__}: {e}")
 
     # Imágenes por hora: lo que queda de hoy y, si ya hay precios de mañana, todo mañana
     pendientes = [(hoy_f, h, p_hoy, p_man) for h in range(now.hour, 24)]

@@ -24,6 +24,10 @@ Una vez al día (y cada vez que se pulsa el botón verde) descarga `firmware/ver
 la versión instalada, descarga `firmware/app.bin`, se lo instala por WiFi y se reinicia. Con la batería por
 debajo del 20 % lo deja para otro día. Compilado a mano (versión `local`) no se actualiza solo.
 
+**Mapa del tiempo:** al pulsar uno de los dos botones de la izquierda descarga `mapa.bin` (Murcia,
+Almería y Alicante) y lo pinta tal cual, sin el recuadro. Pulsando otra vez vuelve a la vista normal;
+si no, vuelve sola en la siguiente actualización programada.
+
 Si falla la conexión dos veces seguidas, pinta la última imagen con «Sin WiFi» en el recuadro.
 Una vez al día limpia la tinta en blanco y negro antes de pintar, para que no queden restos.
 
@@ -52,6 +56,6 @@ Para compilarlo a mano en el Arduino IDE: paquete de placas ESP32 de Espressif, 
 
 ## Pines usados (wiki de Seeed)
 
-Pantalla: SCK 7, MOSI 9, CS 10, DC 11, RST 12, BUSY 13 · Botón verde (KEY0) 3 · LED 6 (activo a nivel bajo)
+Pantalla: SCK 7, MOSI 9, CS 10, DC 11, RST 12, BUSY 13 · Botón verde (KEY0) 3 · Botones de la izquierda (KEY1, KEY2) 4 y 5 · LED 6 (activo a nivel bajo)
 · SHT40 en I2C SDA 19 / SCL 20, dirección 0x44 · Batería: ADC 1, activación 21, divisor ×2
 · Registro por el puerto serie del USB (GPIO 43/44, 115200 baudios).
