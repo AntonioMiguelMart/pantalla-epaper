@@ -27,9 +27,9 @@ from datetime import time as hora_reloj
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from datos import TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, tiempo, viento_por_horas  # noqa: E402
-from avisos import aviso_para, avisos_zona  # noqa: E402
+from avisos import aviso_para, avisos_del_dia, avisos_provincias, avisos_zona  # noqa: E402
 from render import PANEL_LOCAL, a_bin, dibujar  # noqa: E402
-from mapa import datos_mapa, dibujar_mapa  # noqa: E402
+from mapa import datos_mapas, dibujar_mapa  # noqa: E402
 
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 ABR = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
@@ -131,15 +131,24 @@ def main():
         fh.write(binario)
     indice = [f"actual {version(datos)}"]
 
-    # Vista del mapa del sureste (botones de la izquierda de la pantalla), del mismo día que la actual
+    # Mapas del sureste de hoy y de mañana (botones de la izquierda de la pantalla), con los avisos
+    # de AEMET de las cuatro provincias. «mapa» es el del día de la vista actual, para los programas
+    # de la pantalla anteriores a los dos botones.
     try:
-        d_mapa = datos_mapa(dia, titulo(dia), modo, generado)
-        if d_mapa["lugares"]:
+        avisos_mapa = avisos_provincias()
+        mapas = datos_mapas([(hoy_f, titulo(hoy_f), "hoy"), (man_f, titulo(man_f), "manana")], generado)
+        for (fecha, nombre), d_mapa in zip(((hoy_f, "mapa_hoy"), (man_f, "mapa_manana")), mapas):
+            if not d_mapa["lugares"]:
+                continue
+            d_mapa["avisos"] = avisos_del_dia(avisos_mapa, fecha)
             img_mapa = dibujar_mapa(d_mapa)
-            img_mapa.save(os.path.join(args.salida, "mapa.png"))
-            with open(os.path.join(args.salida, "mapa.bin"), "wb") as fh:
-                fh.write(a_bin(img_mapa))
-            indice.append(f"mapa {version({k: v for k, v in d_mapa.items() if k != 'generado'})}")
+            ver = version({k: v for k, v in d_mapa.items() if k != "generado"})
+            nombres = [nombre] + (["mapa"] if fecha == dia else [])
+            for n in nombres:
+                img_mapa.save(os.path.join(args.salida, f"{n}.png"))
+                with open(os.path.join(args.salida, f"{n}.bin"), "wb") as fh:
+                    fh.write(a_bin(img_mapa))
+                indice.append(f"{n} {ver}")
     except Exception as e:  # noqa: BLE001 — sin mapa, la pantalla sigue funcionando
         print(f"Mapa no disponible: {type(e).__name__}: {e}")
 

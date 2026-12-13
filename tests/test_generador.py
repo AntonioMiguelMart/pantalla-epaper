@@ -113,11 +113,12 @@ def openmeteo_mapa(hoy):
     days = [(hoy + timedelta(days=k)).isoformat() for k in range(3)]
     return {"daily": {"time": days, "weather_code": [1, 61, 3], "temperature_2m_max": [21.4, 18.0, 19.0],
                       "temperature_2m_min": [9.6, 8.0, 7.0], "precipitation_probability_max": [10, 70, 20],
-                      "wind_speed_10m_max": [14.0, 30.0, 20.0]}}
+                      "wind_speed_10m_max": [14.0, 30.0, 20.0], "wind_direction_10m_dominant": [90, 270, 300]}}
 
 
 class TestMain(unittest.TestCase):
     avisos = []
+    avisos_mapa = None  # como si AEMET no respondiera
 
     def ejecutar(self, momento, manana_publicado):
         hoy = momento.date()
@@ -137,6 +138,7 @@ class TestMain(unittest.TestCase):
                 mock.patch.object(datos, "_get_json", side_effect=falso), \
                 mock.patch.object(main, "ahora", return_value=momento), \
                 mock.patch.object(main, "avisos_zona", return_value=self.avisos), \
+                mock.patch.object(main, "avisos_provincias", return_value=self.avisos_mapa), \
                 mock.patch.object(sys, "argv", ["main.py", "--salida", tmp]):
             self.assertEqual(main.main(), 0)
             with open(os.path.join(tmp, "estado.json"), encoding="utf-8") as fh:
@@ -149,11 +151,17 @@ class TestMain(unittest.TestCase):
             with open(os.path.join(tmp, "indice.txt"), encoding="utf-8") as fh:
                 indice = [l.split() for l in fh.read().splitlines()]
             self.assertEqual(indice[0][0], "actual")
-            for clave, _ in [x for x in indice[1:] if x[0] != "mapa"]:
+            mapas = ("mapa", "mapa_hoy", "mapa_manana")
+            for clave, _ in [x for x in indice[1:] if x[0] not in mapas]:
                 self.assertEqual(os.path.getsize(os.path.join(tmp, "horas", f"{clave}.bin")), W * H // 4)
-            self.indice = [c for c, _ in indice[1:] if c != "mapa"]
-            self.assertIn("mapa", [c for c, _ in indice])
-            self.assertEqual(os.path.getsize(os.path.join(tmp, "mapa.bin")), W * H // 4)
+            self.indice = [c for c, _ in indice[1:] if c not in mapas]
+            for m in mapas:
+                self.assertIn(m, [c for c, _ in indice])
+                self.assertEqual(os.path.getsize(os.path.join(tmp, f"{m}.bin")), W * H // 4)
+            # «mapa» (programas antiguos) es el del mismo día que la vista actual
+            ver = dict((c, v) for c, v in indice)
+            self.assertIn(ver["mapa"], (ver["mapa_hoy"], ver["mapa_manana"]))
+            self.ver_mapas = ver
         return estado, tam, img.size, grises
 
     def test_manana_por_la_mañana_modo_hoy(self):
@@ -194,3 +202,17 @@ class TestMain(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMapaConAvisos(unittest.TestCase):
+    ejecutar = TestMain.ejecutar  # solo el ayudante, no los tests de TestMain
+    avisos = []
+    avisos_mapa = [{"id": "p1", "nivel": "amarillo", "fenomeno": "Costeros", "detalle": "",
+                    "desde": datetime(2026, 10, 29, 0, 0, tzinfo=TZ), "hasta": datetime(2026, 10, 30, 0, 0, tzinfo=TZ),
+                    "zonas": ["Litoral sur de Alicante"]}]
+
+    def test_mapas_de_hoy_y_mañana(self):
+        self.ejecutar(datetime(2026, 10, 29, 21, 2, tzinfo=TZ), True)
+        # por la noche la vista actual es la de mañana: «mapa» es el de mañana
+        self.assertEqual(self.ver_mapas["mapa"], self.ver_mapas["mapa_manana"])
+        self.assertNotEqual(self.ver_mapas["mapa_hoy"], self.ver_mapas["mapa_manana"])

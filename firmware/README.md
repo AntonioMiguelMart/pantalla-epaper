@@ -24,8 +24,9 @@ Una vez al día (y cada vez que se pulsa el botón verde) descarga `firmware/ver
 la versión instalada, descarga `firmware/app.bin`, se lo instala por WiFi y se reinicia. Con la batería por
 debajo del 20 % lo deja para otro día. Compilado a mano (versión `local`) no se actualiza solo.
 
-**Mapa del tiempo:** al pulsar uno de los dos botones de la izquierda descarga `mapa.bin` (Murcia,
-Almería y Alicante) y lo pinta tal cual, sin el recuadro. Pulsando otra vez vuelve a la vista normal;
+**Mapa del tiempo:** el botón de la izquierda descarga `mapa_hoy.bin` y el del centro
+`mapa_manana.bin` (Murcia, Albacete, Alicante y Almería, con los avisos de AEMET) y lo pinta tal cual,
+sin el recuadro. Pulsando el mismo botón otra vez vuelve a la vista normal; con el otro cambia de día;
 si no, vuelve sola en la siguiente actualización programada.
 
 Si falla la conexión dos veces seguidas, pinta la última imagen con «Sin WiFi» en el recuadro.

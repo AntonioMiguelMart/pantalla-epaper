@@ -96,3 +96,39 @@ class TestAvisos(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAvisosMapa(unittest.TestCase):
+    def test_agrupa_por_nivel_y_fenomeno(self):
+        dia = datetime(2026, 12, 14, tzinfo=TZ).date()
+        lista = [
+            {"nivel": "amarillo", "fenomeno": "Costeros", "zonas": ["Litoral sur de Alicante"],
+             "desde": datetime(2026, 12, 13, 18, tzinfo=TZ), "hasta": datetime(2026, 12, 15, 0, tzinfo=TZ)},
+            {"nivel": "amarillo", "fenomeno": "Costeros", "zonas": ["Campo de Cartagena y Mazarrón"],
+             "desde": datetime(2026, 12, 14, 6, tzinfo=TZ), "hasta": datetime(2026, 12, 14, 18, tzinfo=TZ)},
+            {"nivel": "naranja", "fenomeno": "Vientos", "zonas": ["Litoral sur de Alicante"],
+             "desde": datetime(2026, 12, 14, 12, tzinfo=TZ), "hasta": datetime(2026, 12, 14, 21, tzinfo=TZ)},
+            {"nivel": "amarillo", "fenomeno": "Lluvias", "zonas": ["Marina alta"],  # otro día: fuera
+             "desde": datetime(2026, 12, 16, 0, tzinfo=TZ), "hasta": datetime(2026, 12, 16, 12, tzinfo=TZ)},
+        ]
+        r = avisos.avisos_del_dia(lista, dia)
+        self.assertEqual([a["nivel"] for a in r], ["naranja", "amarillo"])
+        self.assertEqual(r[0]["horario"], "de 12:00 a 21:00")
+        self.assertEqual(r[1]["horario"], "todo el día")
+        self.assertEqual(r[1]["zonas"], ["Litoral sur de Alicante", "Campo de Cartagena y Mazarrón"])
+        self.assertIsNone(avisos.avisos_del_dia(None, dia))
+        self.assertEqual(avisos.avisos_del_dia([], dia), [])
+
+    def test_provincias_con_nombres_de_zona(self):
+        def falso(url, timeout=30):
+            return RSS if url.endswith(".xml") else tar(
+                cap("x1", "amarillo", "Vientos", "VI;Rachas máximas;70 km/h",
+                    "2026-12-14T10:00:00+01:00", "2026-12-14T20:00:00+01:00"))
+        with mock.patch.object(avisos, "_get", side_effect=falso):
+            r = avisos.avisos_provincias({"Murcia": "7330", "Albacete": "6802"})
+        self.assertEqual(len(r), 1)  # el aviso es de una zona de Murcia: Albacete no lo coge
+        self.assertEqual(r[0]["zonas"], ["Vega del Segura"])
+
+    def test_provincias_sin_respuesta(self):
+        with mock.patch.object(avisos, "_get", side_effect=OSError("sin red")):
+            self.assertIsNone(avisos.avisos_provincias())

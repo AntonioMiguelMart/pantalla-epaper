@@ -32,8 +32,9 @@ GitHub Pages  ──►  la pantalla se despierta, consulta estado.json,
 | `pantalla.bin` | La misma imagen para la pantalla: 96.000 bytes, 2 bits por píxel, 4 píxeles por byte (bits altos primero); 0 = negro, 1 = gris oscuro, 2 = gris claro, 3 = blanco |
 | `estado.json` | `version` (cambia cuando cambia la imagen), `modo` (`hoy`/`manana`), hora de generación y coordenadas del recuadro que dibuja la pantalla |
 | `horas/AAAA-MM-DD_HH.bin` | La imagen de cada hora que queda de hoy y, si ya hay precios, de todo mañana. Así la pantalla muestra la hora correcta aunque GitHub tarde en lanzar la siguiente ejecución |
-| `indice.txt` | Una línea por imagen: `clave versión`; la primera es `actual` (`pantalla.bin`) y hay una `mapa` |
-| `mapa.png`, `mapa.bin` | Segunda vista: mapa del tiempo de Murcia, Almería y Alicante (botones de la izquierda) |
+| `indice.txt` | Una línea por imagen: `clave versión`; la primera es `actual` (`pantalla.bin`); también `mapa_hoy`, `mapa_manana` y `mapa` |
+| `mapa_hoy.*`, `mapa_manana.*` | Mapa del tiempo de Murcia, Albacete, Alicante y Almería, con viento y avisos de AEMET (botón izquierdo: hoy; central: mañana) |
+| `mapa.png`, `mapa.bin` | El mapa del mismo día que la vista actual (para programas de la pantalla anteriores) |
 | `instalar.html`, `firmware/` | Página para instalar el programa en la pantalla desde Chrome (ver `firmware/README.md`) |
 
 ## Puesta en marcha

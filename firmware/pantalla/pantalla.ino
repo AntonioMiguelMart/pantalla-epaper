@@ -12,8 +12,10 @@
  *
  * Botón verde (el de la derecha): pulsación corta = actualizar ya (y buscar programa nuevo);
  * mantenido 5 segundos = configurar el WiFi (la pantalla explica cómo).
- * Botones de la izquierda: cambian entre la vista normal y el mapa del tiempo del sureste
- * (mapa.bin). Desde el mapa se vuelve pulsando otra vez o, sola, en la siguiente actualización.
+ * Botones de la izquierda: mapa del tiempo del sureste. El de la izquierda, el de hoy
+ * (mapa_hoy.bin); el del centro, el de mañana (mapa_manana.bin). Pulsando el mismo otra vez se
+ * vuelve a la vista normal, con el otro se cambia de día, y si no se toca nada vuelve sola en la
+ * siguiente actualización.
  *
  * Una vez al día comprueba si GitHub ha publicado un programa nuevo (firmware/version.txt)
  * y, si lo hay, se lo instala solo por WiFi (firmware/app.bin) y se reinicia.
@@ -67,7 +69,7 @@ RTC_DATA_ATTR time_t objetivo = 0;       // a qué hora tocaba despertarse
 RTC_DATA_ATTR int diaLimpieza = -1;      // día del año de la última limpieza en blanco y negro
 RTC_DATA_ATTR uint8_t fallosSeguidos = 0;
 RTC_DATA_ATTR int diaRevision = -1;      // día del año de la última búsqueda de programa nuevo
-RTC_DATA_ATTR bool enMapa = false;       // la pantalla está mostrando el mapa
+RTC_DATA_ATTR uint8_t mapaVisto = 0;     // 0 vista normal, 1 mapa de hoy, 2 mapa de mañana
 
 EPaper epaper;
 static uint8_t* fb = nullptr;   // memoria de la pantalla en modo 4 grises (4 bits por píxel)
@@ -512,7 +514,7 @@ static bool mostrarGuardada(const char* pie, const struct tm* ahora) {
     copiarImagen(bin);
     pintarRecuadro(pie);
     refrescar();
-    enMapa = false;
+    mapaVisto = 0;
   }
   free(bin);
   return ok;
@@ -558,10 +560,14 @@ void setup() {
   bool porBoton = (botones & (1ULL << PIN_BOTON_VERDE)) != 0;  // el verde
   bool porMapa = (botones & MASCARA_MAPA) != 0;                 // uno de la izquierda
   bool porReloj = causa == ESP_SLEEP_WAKEUP_TIMER;
-  // Con un botón de la izquierda se cambia de vista; con el reloj, el verde o al encender, vista normal
-  bool verMapa = porMapa && !enMapa;
+  // Izquierda = mapa de hoy; centro = mapa de mañana; el mismo otra vez = volver.
+  // Con el reloj, el verde o al encender, siempre vista normal.
+  uint8_t pedido = (botones & (1ULL << PIN_BOTON_IZQ)) ? 1 : (botones & (1ULL << PIN_BOTON_CENTRO)) ? 2 : 0;
+  uint8_t verMapa = (porMapa && pedido != mapaVisto) ? pedido : 0;
+  const char* claveMapa = verMapa == 2 ? "mapa_manana" : "mapa_hoy";
   LOG.printf("\n[inicio] %s · programa %s\n",
-             porMapa ? (verMapa ? "botón: mapa" : "botón: vuelta") : porBoton ? "botón" : porReloj ? "reloj" : "encendido",
+             porMapa ? (verMapa == 1 ? "botón: mapa de hoy" : verMapa == 2 ? "botón: mapa de mañana" : "botón: vuelta")
+                     : porBoton ? "botón" : porReloj ? "reloj" : "encendido",
              VERSION_PROGRAMA);
 
   leerSensores();  // lo primero, antes de que el WiFi caliente la placa
@@ -590,7 +596,7 @@ void setup() {
 
   // Despertar adelantado (el reloj interno se desvía un poco): se vuelve a dormir hasta su hora.
   // Si estaba en el mapa, este despertar sí sirve para volver a la vista normal.
-  if (porReloj && horaOk && objetivo && ahora < objetivo - 90 && !enMapa) {
+  if (porReloj && horaOk && objetivo && ahora < objetivo - 90 && !mapaVisto) {
     LOG.println("[inicio] me he despertado antes de tiempo");
     apagarWiFi();
     dormirSegundos(objetivo - ahora);
@@ -633,8 +639,8 @@ void setup() {
     String k = linea.substring(0, esp), v = linea.substring(esp + 1);
     v.trim();
     if (k == "actual" && version == "") version = v;
-    if (verMapa && k == "mapa") {
-      ruta = "mapa.bin";
+    if (verMapa && k == claveMapa) {
+      ruta = k + ".bin";
       version = v;
       break;
     }
@@ -644,12 +650,12 @@ void setup() {
       break;
     }
   }
-  if (verMapa && ruta != "mapa.bin") {
-    LOG.println("[mapa] no está publicado: se queda la vista normal");
-    verMapa = false;
+  if (verMapa && ruta != String(claveMapa) + ".bin") {
+    LOG.printf("[mapa] %s no está publicado: se queda la vista normal\n", claveMapa);
+    verMapa = 0;
   }
   LOG.printf("[imagen] %s versión %s\n", ruta.c_str(), version.c_str());
-  if (porMapa || enMapa) forzar = true;  // al entrar en el mapa o al volver de él siempre se pinta
+  if (porMapa || mapaVisto) forzar = true;  // al entrar en un mapa o al volver de él siempre se pinta
 
   bool nueva = version == "" || strcmp(version.c_str(), versionMostrada) != 0 || strcmp(clave, claveMostrada) != 0;
   if (!forzar && !nueva) {
@@ -668,12 +674,12 @@ void setup() {
     if (prepararPantalla(false)) {
       copiarImagen(bin);  // el mapa va tal cual, sin el recuadro
       refrescar();
-      enMapa = true;
-      strlcpy(claveMostrada, "mapa", sizeof claveMostrada);  // así la próxima actualización vuelve a precios
+      mapaVisto = verMapa;
+      strlcpy(claveMostrada, claveMapa, sizeof claveMostrada);  // así la próxima actualización vuelve a precios
     }
   } else if (ok) {
     fallosSeguidos = 0;
-    enMapa = false;
+    mapaVisto = 0;
     File f = LittleFS.open("/ultima.bin", "w");
     if (f) {
       f.write(bin, TAM_BIN);

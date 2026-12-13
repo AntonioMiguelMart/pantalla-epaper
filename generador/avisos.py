@@ -14,6 +14,9 @@ from datos import TZ, UA
 
 ZONA = "733003"  # Vega del Segura
 RSS = "https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/rss/CAP_AFAZ{zona}_RSS.xml"
+# Canales por provincia (código = comunidad + provincia), para el mapa
+RSS_PROVINCIA = "https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/rss/CAP_AFAP{codigo}_RSS.xml"
+PROVINCIAS = {"Murcia": "7330", "Alicante": "7703", "Almería": "6104", "Albacete": "6802"}
 NS = {"cap": "urn:oasis:names:tc:emergency:cap:1.2"}
 NIVELES = {"amarillo": 1, "naranja": 2, "rojo": 3}
 DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
@@ -50,9 +53,11 @@ def leer_cap(xml_bytes, zona=ZONA):
         nivel = _valor(info, "parameter", "AEMET-Meteoalerta nivel").lower()
         if nivel not in NIVELES:
             continue
-        zonas = {_valor(a, "geocode", "AEMET-Meteoalerta zona") for a in info.findall("cap:area", NS)}
-        if zona and zonas and not any(z.startswith(zona) for z in zonas):
+        areas = [(_valor(a, "geocode", "AEMET-Meteoalerta zona"), _texto(a, "cap:areaDesc"))
+                 for a in info.findall("cap:area", NS)]
+        if zona and areas and not any(z.startswith(zona) for z, _ in areas):
             continue
+        nombres = [n for z, n in areas if n and (not zona or z.startswith(zona))]
         fen = _valor(info, "eventCode", "AEMET-Meteoalerta fenomeno")
         fen = fen.split(";", 1)[1] if ";" in fen else (fen or _texto(info, "cap:event"))
         par = _valor(info, "parameter", "AEMET-Meteoalerta parametro").split(";")
@@ -63,26 +68,71 @@ def leer_cap(xml_bytes, zona=ZONA):
         except ValueError:
             continue
         avisos.append({"id": ident, "nivel": nivel, "fenomeno": fen.strip().capitalize(),
-                       "detalle": detalle, "desde": desde, "hasta": hasta})
+                       "detalle": detalle, "desde": desde, "hasta": hasta, "zonas": nombres})
     return avisos, referenciados
+
+
+def _avisos_canal(url, zona):
+    rss = ET.fromstring(_get(url))
+    enlace = next((i.findtext("link") for i in rss.iter("item") if (i.findtext("link") or "").endswith(".tar.gz")), None)
+    if not enlace:
+        return []
+    avisos, referenciados = [], set()
+    with tarfile.open(fileobj=io.BytesIO(_get(enlace)), mode="r:gz") as tar:
+        for m in tar.getmembers():
+            if m.isfile() and m.name.lower().endswith(".xml"):
+                a, r = leer_cap(tar.extractfile(m).read(), zona)
+                avisos += a
+                referenciados |= r
+    # Un mensaje que otro actualiza ya no vale
+    return [a for a in avisos if a["id"] not in referenciados]
+
+
+def avisos_provincias(provincias=PROVINCIAS):
+    """Avisos de las provincias del mapa. None si no se pudo leer ninguna (para no decir «sin avisos»)."""
+    todos, leidas = [], 0
+    for nombre, codigo in provincias.items():
+        try:
+            todos += _avisos_canal(RSS_PROVINCIA.format(codigo=codigo), codigo)
+            leidas += 1
+        except Exception as e:  # noqa: BLE001
+            print(f"Avisos AEMET de {nombre} no disponibles: {type(e).__name__}: {e}")
+    return todos if leidas else None
+
+
+def avisos_del_dia(avisos, dia):
+    """Avisos que tocan el día `dia`, agrupados por nivel y fenómeno, para el mapa.
+
+    Devuelve [{"nivel", "fenomeno", "zonas": [...], "horario": "de 12:00 a 20:00"}], del más alto
+    al más bajo, o None si `avisos` es None (no se pudieron leer)."""
+    if avisos is None:
+        return None
+    inicio = datetime.combine(dia, datetime.min.time(), TZ)
+    fin = inicio + timedelta(days=1)
+    grupos = {}
+    for a in avisos:
+        if not (a["desde"] < fin and a["hasta"] > inicio):
+            continue
+        g = grupos.setdefault((a["nivel"], a["fenomeno"]), {"desde": a["desde"], "hasta": a["hasta"], "zonas": []})
+        g["desde"], g["hasta"] = min(g["desde"], a["desde"]), max(g["hasta"], a["hasta"])
+        g["zonas"] += [z for z in a.get("zonas", []) if z not in g["zonas"]]
+
+    def hora(t):
+        return f"{t.hour:02d}:{t.minute:02d}"
+
+    salida = []
+    for (nivel, fen), g in sorted(grupos.items(), key=lambda x: (-NIVELES[x[0][0]], x[1]["desde"])):
+        antes, despues = g["desde"] <= inicio, g["hasta"] >= fin
+        horario = ("todo el día" if antes and despues else f"hasta las {hora(g['hasta'])}" if antes
+                   else f"desde las {hora(g['desde'])}" if despues else f"de {hora(g['desde'])} a {hora(g['hasta'])}")
+        salida.append({"nivel": nivel, "fenomeno": fen, "zonas": g["zonas"], "horario": horario})
+    return salida
 
 
 def avisos_zona(zona=ZONA):
     """Todos los avisos vigentes o previstos de la zona (lista vacía si no hay o si algo falla)."""
     try:
-        rss = ET.fromstring(_get(RSS.format(zona=zona)))
-        enlace = next((i.findtext("link") for i in rss.iter("item") if (i.findtext("link") or "").endswith(".tar.gz")), None)
-        if not enlace:
-            return []
-        avisos, referenciados = [], set()
-        with tarfile.open(fileobj=io.BytesIO(_get(enlace)), mode="r:gz") as tar:
-            for m in tar.getmembers():
-                if m.isfile() and m.name.lower().endswith(".xml"):
-                    a, r = leer_cap(tar.extractfile(m).read(), zona)
-                    avisos += a
-                    referenciados |= r
-        # Un mensaje que otro actualiza ya no vale
-        return [a for a in avisos if a["id"] not in referenciados]
+        return _avisos_canal(RSS.format(zona=zona), zona)
     except Exception as e:  # noqa: BLE001
         print(f"Avisos AEMET no disponibles: {type(e).__name__}: {e}")
         return []

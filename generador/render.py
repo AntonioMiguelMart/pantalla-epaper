@@ -63,6 +63,17 @@ def limon(d, cx, cy, k=1.0):
     d.line([base, (base[0] + 9 * k, base[1] - 7.5 * k)], fill=LIGHT, width=1)  # nervio
 
 
+def flecha_viento(d, cx, cy, grados, col, t=1.0):
+    """Flecha hacia donde sopla el viento (grados = de dónde viene, como en meteorología)."""
+    ang = math.radians((grados + 180) % 360)
+    dx, dy = math.sin(ang), -math.cos(ang)
+    px, py = -dy, dx
+    d.polygon([(cx + dx * 7 * t, cy + dy * 7 * t),
+               (cx - dx * 5 * t + px * 5 * t, cy - dy * 5 * t + py * 5 * t),
+               (cx - dx * 2 * t, cy - dy * 2 * t),
+               (cx - dx * 5 * t - px * 5 * t, cy - dy * 5 * t - py * 5 * t)], fill=col)
+
+
 def iconos_para(d):
     """Funciones de dibujo de iconos (icono del tiempo y gota) sobre el ImageDraw d."""
     def sol(cx, cy, r):
@@ -263,14 +274,7 @@ def dibujar(datos):
         d.text((xc(h) - d.textlength(lab, font=fl) / 2 + 2, Y_TEMP), lab, font=fl, fill=LIGHT if pasada else BLACK)
 
     def flecha(cx_, cy_, grados, col, t=1.0):
-        """Flecha hacia donde sopla el viento (grados = de dónde viene, como en meteorología)."""
-        ang = math.radians((grados + 180) % 360)
-        dx, dy = math.sin(ang), -math.cos(ang)
-        px_, py_ = -dy, dx
-        d.polygon([(cx_ + dx * 7 * t, cy_ + dy * 7 * t),
-                   (cx_ - dx * 5 * t + px_ * 5 * t, cy_ - dy * 5 * t + py_ * 5 * t),
-                   (cx_ - dx * 2 * t, cy_ - dy * 2 * t),
-                   (cx_ - dx * 5 * t - px_ * 5 * t, cy_ - dy * 5 * t - py_ * 5 * t)], fill=col)
+        flecha_viento(d, cx_, cy_, grados, col, t)
 
     TRAMOS = range(0, 24, 3)
     f_num, f_num_b, f_uni = font("SemiBold", 12), font("Bold", 12), font("Medium", 10)
