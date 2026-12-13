@@ -84,30 +84,42 @@ def _candidatas(medidas, i, ocupado, puntos):
 
 
 def _buscar(medidas, ocupado, limite):
-    """Búsqueda con vuelta atrás: va poniendo primero las etiquetas con menos sitios posibles y, para
-    cada una, prueba de su lado preferido al menos preferido. Si no hay forma de poner todas (o se
-    pasa del límite de intentos), devuelve None."""
+    """Búsqueda con vuelta atrás y comprobación hacia delante: coloca las etiquetas por orden, cada
+    una de su lado preferido al menos preferido y, al ponerla, quita
+    a las demás los sitios que pisa; si alguna se queda sin ninguno, ese camino se descarta ya.
+    Devuelve {nombre: caja} con todas colocadas, o None si no es posible (o se pasa del límite)."""
     puntos = [(x - 4, y - 4, x + 4, y + 4) for _, x, y, *_ in medidas]
-    cand = [_candidatas(medidas, i, ocupado, puntos) for i in range(len(medidas))]
-    orden = sorted(range(len(medidas)), key=lambda i: (len(cand[i]), i))
+    dominios = {i: _candidatas(medidas, i, ocupado, puntos) for i in range(len(medidas))}
+    if any(not v for v in dominios.values()):
+        return None
     elegidas, pasos = {}, [0]
 
-    def buscar(n):
-        if n == len(orden):
+    def buscar(dom):
+        if not dom:
             return True
         pasos[0] += 1
         if pasos[0] > limite:
             return False
-        i = orden[n]
-        for caja in cand[i]:
-            if not any(_cruza(caja, c) for c in elegidas.values()):
+        # Las que ya solo tienen un sitio van primero; si no, por orden de la lista (las principales
+        # eligen antes y se quedan en su lado preferido)
+        i = min(dom, key=lambda j: (len(dom[j]) > 1, j))
+        for caja in dom[i]:
+            resto = {}
+            for j, cajas in dom.items():
+                if j == i:
+                    continue
+                libres = [c for c in cajas if not _cruza(c, caja)]
+                if not libres:
+                    break
+                resto[j] = libres
+            else:
                 elegidas[i] = caja
-                if buscar(n + 1):
+                if buscar(resto):
                     return True
                 del elegidas[i]
         return False
 
-    if buscar(0):
+    if buscar(dominios):
         return {medidas[i][0]: c for i, c in elegidas.items()}
     return None
 
