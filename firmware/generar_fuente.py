@@ -24,6 +24,7 @@ FUENTES = [
     ("F_MED11", "Medium", 11),
     ("F_MED12", "Medium", 12),
     ("F_BOLD26", "Bold", 26),
+    ("F_BOLD12", "Bold", 12),
 ]
 CARACTERES = [chr(c) for c in range(32, 127)] + list("ÁÉÍÓÚÜÑáéíóúüñ°·¿¡–«»")
 NIVEL = {BLACK: 0, DARK: 1, LIGHT: 2, WHITE: 3}

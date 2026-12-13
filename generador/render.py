@@ -53,16 +53,9 @@ def dibujar(datos):
     # ---------- Cabecera ----------
     d.text((24, 10), "LUZ HOY" if hoy else "LUZ MAÑANA", font=font("SemiBold", 13), fill=DARK)
     d.text((24, 26), datos["titulo_dia"], font=font("Bold", 26), fill=BLACK)
-    if datos.get("ahora_precio") is not None:
-        lbl = f"AHORA · {HORA}–{HORA + 1} h"
-        txt = f"{eur(datos['ahora_precio'])} €/kWh"
-    else:
-        lbl, txt = "MEDIA DEL DÍA", f"{eur(media)} €/kWh"
-    f_lbl, f_big = font("SemiBold", 13), font("Bold", 24)
-    d.text((W - 24 - d.textlength(lbl, font=f_lbl), 10), lbl, font=f_lbl, fill=DARK)
-    d.text((W - 24 - d.textlength(txt, font=f_big), 28), txt, font=f_big, fill=BLACK)
-    # Centro de la cabecera, en dos grupos separados por una línea, centrados en la pantalla
-    # (sin pisar la fecha ni el precio): temperatura (▲ máxima, ▼ mínima) | amanecer y atardecer
+    # (El precio de la hora actual ya no va arriba: se ve en la gráfica, marcado con "ahora")
+    # A la derecha de la cabecera, dos grupos separados por una línea:
+    # temperatura (▲ máxima, ▼ mínima) | amanecer y atardecer (cada hora centrada bajo su etiqueta)
     tmx, tmn = datos.get("max_min") or (round(max(datos["temp"])), round(min(datos["temp"])))
     f_cl = font("SemiBold", 12)                       # etiquetas
     f_tb, f_tn = font("Bold", 20), font("SemiBold", 20)  # máxima y mínima
@@ -73,12 +66,11 @@ def dibujar(datos):
     sol_horas = datos.get("sol")  # ("8:08", "17:47")
     soles = [("AMANECE", sol_horas[0]), ("ATARDECE", sol_horas[1])] if sol_horas else []
     anchos_s = [max(d.textlength(e, font=f_cl), d.textlength(h, font=f_sh)) for e, h in soles]
-    ancho_s = sum(anchos_s) + 12 * (len(soles) - 1) if soles else 0
+    ancho_s = sum(anchos_s) + 14 * (len(soles) - 1) if soles else 0
     SEP = 26  # espacio para la línea separadora
     total = ancho_t + (SEP + ancho_s if soles else 0)
     izq = 24 + d.textlength(datos["titulo_dia"], font=font("Bold", 26)) + 18
-    der = W - 24 - max(d.textlength(lbl, font=f_lbl), d.textlength(txt, font=f_big)) - 18
-    x0 = min(max(W / 2 - total / 2, izq), der - total)
+    x0 = max(W - 24 - total, izq)  # pegado a la derecha
 
     d.text((x0, 12), "TEMPERATURA", font=f_cl, fill=DARK)
     x = x0
@@ -95,9 +87,9 @@ def dibujar(datos):
         d.line([(xl, 14), (xl, 52)], fill=LIGHT, width=2)
         x = x0 + ancho_t + SEP
         for (etiqueta, hhmm), a in zip(soles, anchos_s):
-            d.text((x, 12), etiqueta, font=f_cl, fill=DARK)
-            d.text((x, 30), hhmm, font=f_sh, fill=BLACK)
-            x += a + 12
+            d.text((x + (a - d.textlength(etiqueta, font=f_cl)) / 2, 12), etiqueta, font=f_cl, fill=DARK)
+            d.text((x + (a - d.textlength(hhmm, font=f_sh)) / 2, 30), hhmm, font=f_sh, fill=BLACK)
+            x += a + 14
 
     # ---------- Eje horario común ----------
     X0, X1 = 58, 776
@@ -116,11 +108,7 @@ def dibujar(datos):
         return y1 - max(v, 0) / vmax * (y1 - y0)
 
     f_ax = font("Medium", 11)
-    d.text((24, y0 - 12), "€/kWh", font=f_ax, fill=BLACK)  # junto al eje, para no chocar con "ahora" a las 0 h
-    if not hoy:
-        lab = f"media del día {eur(media)} €/kWh"
-        f_m = font("SemiBold", 12)
-        d.text((X1 - d.textlength(lab, font=f_m), 64), lab, font=f_m, fill=BLACK)
+    d.text((24, y0 - 9), "€/kWh", font=f_ax, fill=BLACK)  # junto al eje, para no chocar con "ahora" a las 0 h
     g = 0.1
     while g < vmax:
         yy = round(yp(g))
@@ -209,7 +197,11 @@ def dibujar(datos):
     # ---------- Tiempo del día mostrado, por horas ----------
     # Alineado con las barras de precio: icono, temperatura y probabilidad de lluvia de cada hora;
     # viento por tramos de 3 horas (el máximo del tramo). Lo que ya ha pasado, en gris.
-    Y_ICONO, Y_TEMP, Y_LLUVIA, Y_VIENTO = 273, 292, 317, 354
+    aviso = datos.get("aviso")  # {"nivel": "amarillo", "texto": "..."}; solo cuando hay aviso
+    if aviso:  # filas algo más juntas para dejar sitio a la franja del aviso
+        Y_ICONO, Y_TEMP, Y_LLUVIA, Y_VIENTO = 268, 285, 307, 336
+    else:      # el reparto de siempre
+        Y_ICONO, Y_TEMP, Y_LLUVIA, Y_VIENTO = 273, 292, 317, 354
     d.text((24, Y_ICONO - 6), "HOY" if hoy else datos["titulo_dia"][:3].upper(), font=font("SemiBold", 11), fill=BLACK)
     iconos_hora = datos.get("iconos_hora")
     if iconos_hora:
@@ -262,15 +254,29 @@ def dibujar(datos):
             d.text((x + 13 + d.textlength(f"{v}", font=fv), Y_VIENTO + 2), " km/h", font=f_uni, fill=col)
         d.text((24, Y_VIENTO + 1), "viento", font=f_ax, fill=BLACK)
 
-    # Probabilidad de lluvia de cada hora (%); 0 en gris, 50 % o más en negrita
+    # Probabilidad de lluvia de cada hora (%): nada si es 0; 50 % o más en negrita
     for h, ll in enumerate(LLUVIA):
         ll = round(ll)
         pasada = hoy and h < HORA
-        col = LIGHT if (pasada or ll == 0) else BLACK
+        if ll == 0:  # sin probabilidad de lluvia no se pone nada
+            continue
+        col = LIGHT if pasada else BLACK
         fl = font("Bold", 15) if (ll >= 50 and not pasada) else font("SemiBold", 15)
         d.text((xc(h) - d.textlength(f"{ll}", font=fl) / 2, Y_LLUVIA), f"{ll}", font=fl, fill=col)
     gota(24, Y_LLUVIA + 2, col=DARK)
     d.text((36, Y_LLUVIA + 3), "%", font=f_ax, fill=BLACK)
+
+    # ---------- Aviso meteorológico (solo si hay) ----------
+    if aviso:
+        ya = 361
+        d.rounded_rectangle([24, ya, X1, ya + 20], radius=6, fill=BLACK)
+        # triángulo de aviso
+        d.polygon([(34, ya + 16), (44, ya + 16), (39, ya + 4)], fill=WHITE)
+        d.line([(39, ya + 8), (39, ya + 12)], fill=BLACK, width=2)
+        t1 = f"AVISO {aviso['nivel'].upper()}"
+        f1, f2 = font("Bold", 13), font("SemiBold", 13)
+        d.text((52, ya + 3), t1, font=f1, fill=WHITE)
+        d.text((52 + d.textlength(t1, font=f1), ya + 3), f" · {aviso['texto']}", font=f2, fill=WHITE)
 
     # ---------- Próximos días ----------
     d.line([(24, 392), (776, 392)], fill=LIGHT, width=1)
@@ -297,7 +303,12 @@ def dibujar(datos):
         d.rectangle([bx + 26, by + 4, bx + 29, by + 8], fill=DARK)
         d.rectangle([bx + 3, by + 3, bx + 3 + int(20 * pl["bat"] / 100), by + 9], fill=DARK)
         d.text((bx + 34, by - 2), f"{pl['bat']} %", font=font("Medium", 12), fill=BLACK)
-        d.text((xr, 458), f"Actualizado {pl['hora']}", font=font("Medium", 11), fill=BLACK)
+        if pl["bat"] <= 15:  # batería baja: aviso bien visible en lugar de la hora
+            d.rounded_rectangle([xr, 459, X1, 476], radius=5, fill=BLACK)
+            t = "CARGAR LA BATERÍA"
+            d.text((xr + (X1 - xr - d.textlength(t, font=font("Bold", 12))) / 2, 461), t, font=font("Bold", 12), fill=WHITE)
+        else:
+            d.text((xr, 458), f"Actualizado {pl['hora']}", font=font("Medium", 11), fill=BLACK)
     elif datos.get("generado"):
         # Sin firmware propio (p. ej. SenseCraft): se muestra cuándo se generó la imagen,
         # para ver de un vistazo si está al día.

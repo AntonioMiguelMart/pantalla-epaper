@@ -110,6 +110,8 @@ class TestPrecios(unittest.TestCase):
 
 
 class TestMain(unittest.TestCase):
+    avisos = []
+
     def ejecutar(self, momento, manana_publicado):
         hoy = momento.date()
 
@@ -124,6 +126,7 @@ class TestMain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(datos, "_get_json", side_effect=falso), \
                 mock.patch.object(main, "ahora", return_value=momento), \
+                mock.patch.object(main, "avisos_zona", return_value=self.avisos), \
                 mock.patch.object(sys, "argv", ["main.py", "--salida", tmp]):
             self.assertEqual(main.main(), 0)
             with open(os.path.join(tmp, "estado.json"), encoding="utf-8") as fh:
@@ -165,6 +168,12 @@ class TestMain(unittest.TestCase):
         self.ejecutar(datetime(2026, 10, 29, 20, 40, tzinfo=TZ), True)
         self.assertEqual(self.indice[:4], ["2026-10-29_20", "2026-10-29_21", "2026-10-29_22", "2026-10-29_23"])
         self.assertEqual(self.indice[4:], [f"2026-10-30_{h:02d}" for h in range(24)])
+
+    def test_con_aviso(self):
+        self.avisos = [{"id": "a1", "nivel": "naranja", "fenomeno": "Vientos", "detalle": "Rachas máximas 80 km/h",
+                        "desde": datetime(2026, 10, 29, 12, tzinfo=TZ), "hasta": datetime(2026, 10, 29, 20, tzinfo=TZ)}]
+        estado, *_ = self.ejecutar(datetime(2026, 10, 29, 9, 2, tzinfo=TZ), False)
+        self.assertEqual(estado["modo"], "hoy")
 
     def test_ultima_hora(self):
         estado, *_ = self.ejecutar(datetime(2026, 10, 29, 23, 2, tzinfo=TZ), True)

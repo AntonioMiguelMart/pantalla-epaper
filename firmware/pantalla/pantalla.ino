@@ -93,6 +93,15 @@ static void rectangulo(int x0, int y0, int x1, int y1, uint8_t v) {  // relleno,
     for (int x = x0; x <= x1; x++) ponerPixel(x, y, v);
 }
 
+static void rectanguloRedondeado(int x0, int y0, int x1, int y1, int r, uint8_t v) {
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++) {
+      int dx = x < x0 + r ? x0 + r - x : (x > x1 - r ? x - (x1 - r) : 0);
+      int dy = y < y0 + r ? y0 + r - y : (y > y1 - r ? y - (y1 - r) : 0);
+      if (dx * dx + dy * dy <= r * r) ponerPixel(x, y, v);
+    }
+}
+
 static void marco(int x0, int y0, int x1, int y1, int grosor, uint8_t v) {  // como Pillow: hacia dentro
   for (int k = 0; k < grosor; k++) {
     rectangulo(x0 + k, y0 + k, x1 - k, y0 + k, v);
@@ -136,7 +145,8 @@ static int kern(const Fuente& f, uint32_t a, uint32_t b) {
 }
 
 // Escribe como ImageDraw.text((x, y), texto) de Pillow; devuelve el ancho en píxeles.
-static int texto(int x, int y, const char* s, const Fuente& f, bool dibujar = true) {
+// invertido = letras blancas sobre fondo negro.
+static int texto(int x, int y, const char* s, const Fuente& f, bool dibujar = true, bool invertido = false) {
   int32_t pluma = 0;  // en 1/64 de píxel
   uint32_t previo = 0;
   while (*s) {
@@ -152,8 +162,9 @@ static int texto(int x, int y, const char* s, const Fuente& f, bool dibujar = tr
         for (int k = 0; k < g->w; k++, i++) {
           uint8_t v = (d[i >> 2] >> (6 - 2 * (i & 3))) & 3;
           int px = gx + k, py = gy + j;
-          if (v < BLANCO && px >= 0 && py >= 0 && px < ANCHO && py < ALTO && v < leerPixel(px, py))
-            ponerPixel(px, py, v);
+          if (v >= BLANCO || px < 0 || py < 0 || px >= ANCHO || py >= ALTO) continue;
+          if (!invertido && v < leerPixel(px, py)) ponerPixel(px, py, v);
+          else if (invertido && BLANCO - v > leerPixel(px, py)) ponerPixel(px, py, BLANCO - v);
         }
     }
     pluma += g->adv64;
@@ -200,7 +211,16 @@ static void pintarRecuadro(const char* pie) {
     snprintf(t, sizeof t, "%d %%", lect.bateria);
     texto(bx + 34, by - 2, t, F_MED12);
   }
-  texto(xr, 458, pie, F_MED11);
+  if (lect.bateria >= 0 && lect.bateria <= 15) {
+    // Batería baja: franja negra bien visible en lugar de la hora de actualización
+    const int x1 = 776;
+    rectanguloRedondeado(xr, 459, x1, 476, 5, NEGRO);
+    const char* aviso = "CARGAR LA BATERÍA";
+    int w = texto(0, 0, aviso, F_BOLD12, false);
+    texto(xr + (x1 - xr - w) / 2, 461, aviso, F_BOLD12, true, true);
+  } else {
+    texto(xr, 458, pie, F_MED11);
+  }
 }
 
 // Pantalla blanca con un título y unas líneas (configuración del WiFi, errores)

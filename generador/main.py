@@ -23,9 +23,11 @@ import shutil
 import sys
 import time
 from datetime import datetime, timedelta
+from datetime import time as hora_reloj
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from datos import TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, tiempo, viento_por_horas  # noqa: E402
+from avisos import aviso_para, avisos_zona  # noqa: E402
 from render import PANEL_LOCAL, a_bin, dibujar  # noqa: E402
 
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
@@ -86,6 +88,7 @@ def main():
         return 1
     p_man, f_man = precios_pvpc(man_f) if now.hour >= 19 else (None, "no toca")
     horas, dias = tiempo()
+    lista_avisos = avisos_zona()  # avisos de AEMET para la Vega del Segura ([] si no hay o falla)
     generado = f"{now:%H:%M}"
 
     def vista(fecha, hora, precios_dia, precios_sig):
@@ -98,6 +101,9 @@ def main():
         temp, lluvia, iconos = por_horas(horas[dia])
         viento, viento_dir = viento_por_horas(horas[dia])
         info = next((x for x in dias if x["fecha"] == dia), None)  # máxima, mínima, amanecer y atardecer
+        # Aviso que afecta a lo que queda del día mostrado (o a todo mañana)
+        inicio = datetime.combine(dia, hora_reloj(hora if dia == fecha else 0), TZ)
+        aviso = aviso_para(lista_avisos, inicio, datetime.combine(dia + timedelta(days=1), hora_reloj(0), TZ))
         semana = [(ABR[x["fecha"].weekday()], x["icono"], x["max"], x["min"], x["lluvia"])
                   for x in dias if x["fecha"] > dia][:5]
         return {
@@ -105,7 +111,7 @@ def main():
             "precios": precios_sig if sig else precios_dia, "ahora_precio": precios_dia[hora],
             "temp": temp, "lluvia": lluvia, "iconos": iconos, "semana": semana, "panel_local": None,
             "viento": viento, "viento_dir": viento_dir, "iconos_hora": iconos_por_horas(horas[dia]),
-            "max_min": (info["max"], info["min"]) if info else None,
+            "max_min": (info["max"], info["min"]) if info else None, "aviso": aviso,
             "sol": (info["amanece"], info["atardece"]) if info and info.get("amanece") and info.get("atardece") else None,
         }, dia
 
