@@ -24,6 +24,13 @@ LUGARES = [
     ("Benidorm", 38.541, -0.131, "a"), ("Albacete", 38.995, -1.856, "d"), ("Hellín", 38.510, -1.701, "i"),
     ("Almansa", 38.869, -1.097, "d"), ("Villarrobledo", 39.270, -2.601, "d"), ("Alcaraz", 38.667, -2.490, "i"),
 ]
+# Código INE de cada localidad, para la previsión municipal de AEMET
+MUNICIPIOS = {
+    "Murcia": "30030", "Cartagena": "30016", "Lorca": "30024", "Caravaca": "30015", "Yecla": "30043",
+    "Águilas": "30003", "Torrevieja": "03133", "Almería": "04013", "El Ejido": "04902", "Vera": "04100",
+    "Mazarrón": "30026", "Alicante": "03014", "Benidorm": "03031", "Albacete": "02003", "Hellín": "02037",
+    "Almansa": "02009", "Villarrobledo": "02081", "Alcaraz": "02008",
+}
 PROVINCIAS = ("Murcia", "Almería", "Alicante", "Albacete")
 # Si un día no caben todas (textos muy anchos), se quitan empezando por el final de esta lista
 IMPORTANCIA = ("Murcia", "Alicante", "Almería", "Albacete", "Cartagena", "Mazarrón", "Lorca", "Hellín",
@@ -286,10 +293,8 @@ def dibujar_mapa(datos):
     return img.point(lambda v: min(GRISES, key=lambda c: abs(c - v)))
 
 
-def datos_mapas(dias, generado):
-    """Tiempo de las localidades del mapa para varios días con una sola petición a Open-Meteo.
-
-    dias: [(fecha, titulo_dia, modo)] → [{"titulo_dia", "modo", "generado", "lugares"}] en el mismo orden."""
+def _open_meteo_mapa(dias):
+    """{(nombre, fecha): datos} de Open-Meteo (respaldo de AEMET), con una sola petición."""
     from datos import _get_json, icono_wmo
     import urllib.parse
     q = urllib.parse.urlencode({
@@ -301,22 +306,62 @@ def datos_mapas(dias, generado):
     respuesta = _get_json(f"https://api.open-meteo.com/v1/forecast?{q}")
     if isinstance(respuesta, dict):
         respuesta = [respuesta]
-    salida = []
-    for dia, titulo_dia, modo in dias:
-        lugares = {}
-        for (nombre, *_), r in zip(LUGARES, respuesta):
-            dd = r["daily"]
+    salida = {}
+    for (nombre, *_), r in zip(LUGARES, respuesta):
+        dd = r["daily"]
+        for dia in dias:
             if dia.isoformat() not in dd["time"]:
                 continue
             i = dd["time"].index(dia.isoformat())
-            direccion = (dd.get("wind_direction_10m_dominant") or [None] * len(dd["time"]))[i]
-            lugares[nombre] = {
+            salida[(nombre, dia)] = {
                 "icono": icono_wmo(dd["weather_code"][i]),
                 "max": round(dd["temperature_2m_max"][i]), "min": round(dd["temperature_2m_min"][i]),
                 "lluvia": round(dd["precipitation_probability_max"][i] or 0),
                 "viento": round(dd["wind_speed_10m_max"][i] or 0),
-                "viento_dir": direccion,
+                "viento_dir": (dd.get("wind_direction_10m_dominant") or [None] * len(dd["time"]))[i],
             }
+    return salida
+
+
+def datos_mapas(dias, generado):
+    """Tiempo de las localidades del mapa para varios días: previsión municipal de AEMET de cada
+    una y, donde falte algo, Open-Meteo.
+
+    dias: [(fecha, titulo_dia, modo)] → [{"titulo_dia", "modo", "generado", "lugares"}] en el mismo orden."""
+    import aemet
+    fechas = [f for f, *_ in dias]
+    try:
+        base = _open_meteo_mapa(fechas)
+    except Exception as e:  # noqa: BLE001 — sin Open-Meteo, solo AEMET
+        print(f"Open-Meteo del mapa no disponible: {type(e).__name__}: {e}")
+        base = {}
+    de_aemet, fallos = 0, []
+    for nombre, *_ in LUGARES:
+        try:
+            raiz = aemet.xml(aemet.DIARIA.format(m=MUNICIPIOS[nombre]))
+            if not aemet.es_municipio(raiz, nombre):
+                fallos.append(f"{nombre} (el fichero es de {raiz.findtext('nombre')})")
+                continue
+            diaria = aemet.diaria(raiz)
+        except Exception as e:  # noqa: BLE001
+            fallos.append(f"{nombre} ({type(e).__name__})")
+            continue
+        usado = False
+        for f in fechas:
+            x = diaria.get(f, {})
+            completo = all(k in x for k in ("icono", "max", "min", "lluvia", "viento"))
+            if (nombre, f) in base:
+                base[(nombre, f)].update({k: v for k, v in x.items() if v is not None})
+                usado = usado or bool(x)
+            elif completo:
+                base[(nombre, f)] = dict(x)
+                usado = True
+        de_aemet += usado
+    print(f"Mapa: {de_aemet}/{len(LUGARES)} localidades con AEMET"
+          + (f"; sin AEMET: {', '.join(fallos)}" if fallos else ""))
+    salida = []
+    for fecha, titulo_dia, modo in dias:
+        lugares = {n: base[(n, fecha)] for n, *_ in LUGARES if (n, fecha) in base}
         salida.append({"titulo_dia": titulo_dia, "modo": modo, "generado": generado, "lugares": lugares})
     return salida
 

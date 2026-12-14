@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "generador"))
+import aemet  # noqa: E402
 import datos  # noqa: E402
 import main  # noqa: E402
 from render import H, W  # noqa: E402
@@ -136,7 +137,7 @@ class TestMain(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(datos, "_get_json", side_effect=falso), \
-                mock.patch.object(datos, "_xml_aemet", side_effect=OSError("sin AEMET en los tests")), \
+                mock.patch.object(aemet, "xml", side_effect=OSError("sin AEMET en los tests")), \
                 mock.patch.object(main, "ahora", return_value=momento), \
                 mock.patch.object(main, "avisos_zona", return_value=self.avisos), \
                 mock.patch.object(main, "avisos_provincias", return_value=self.avisos_mapa), \

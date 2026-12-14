@@ -6,34 +6,47 @@ from datetime import date, datetime
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "generador"))
+import aemet  # noqa: E402
 import datos  # noqa: E402
+import mapa  # noqa: E402
 
 TZ = datos.TZ
 
 
-def xml_horaria(dias):
-    """dias: {fecha: {hora: temperatura}} → bytes como los de AEMET (ISO-8859-15)."""
+def xml_horaria(dias, nombre="Murcia"):
+    """dias: {fecha: {hora: (temp, cielo, dirección, km/h)}} → bytes como los de AEMET (ISO-8859-15)."""
     cuerpo = ""
     for f, hs in dias.items():
-        cuerpo += f'<dia fecha="{f}" orto="08:08" ocaso="17:47">'
-        for h, t in hs.items():
-            cuerpo += (f'<estado_cielo periodo="{h:02d}" descripcion="Despejado">11</estado_cielo>'
+        cuerpo += f'<dia fecha="{f}" orto="08:12" ocaso="17:45">'
+        for h, (t, cielo, rumbo, vel) in hs.items():
+            cuerpo += (f'<estado_cielo periodo="{h:02d}" descripcion="x">{cielo}</estado_cielo>'
+                       f'<precipitacion periodo="{h:02d}">0</precipitacion>'
                        f'<temperatura periodo="{h:02d}">{t}</temperatura>'
-                       f'<sens_termica periodo="{h:02d}">{t - 2}</sens_termica>')
+                       f'<sens_termica periodo="{h:02d}">{t - 2}</sens_termica>'
+                       f'<viento periodo="{h:02d}"><direccion>{rumbo}</direccion><velocidad>{vel}</velocidad></viento>'
+                       f'<racha_max periodo="{h:02d}">{vel + 8}</racha_max>')
+        for p, v in (("0107", 0), ("0713", 10), ("1319", 40), ("1901", 70)):
+            cuerpo += f'<prob_precipitacion periodo="{p}">{v}</prob_precipitacion><prob_tormenta periodo="{p}">0</prob_tormenta>'
         cuerpo += "</dia>"
-    return ('<?xml version="1.0" encoding="ISO-8859-15"?><root id="30030"><origen><productor>Agencia '
-            'Estatal de Meteorología - AEMET. Gobierno de España</productor><elaborado>2026-12-14T07:43:09'
-            f'</elaborado></origen><nombre>Murcia</nombre><prediccion>{cuerpo}</prediccion></root>').encode("iso-8859-15")
+    return (f'<?xml version="1.0" encoding="ISO-8859-15"?><root id="30030"><nombre>{nombre}</nombre>'
+            '<elaborado>2026-12-14T07:43:09</elaborado><prediccion>' + cuerpo + '</prediccion></root>').encode("iso-8859-15")
 
 
-def xml_diaria(dias):
-    cuerpo = "".join(
-        f'<dia fecha="{f}"><prob_precipitacion periodo="00-24">0</prob_precipitacion>'
-        f'<temperatura><maxima>{mx}</maxima><minima>{mn}</minima><dato hora="06">{mn}</dato></temperatura>'
-        f'<sens_termica><maxima>{mx - 1}</maxima><minima>{mn - 3}</minima></sens_termica></dia>'
-        for f, (mx, mn) in dias.items())
-    return (f'<?xml version="1.0" encoding="ISO-8859-15"?><root><nombre>Murcia</nombre><prediccion>{cuerpo}'
-            '</prediccion></root>').encode("iso-8859-15")
+def xml_diaria(dias, nombre="Murcia"):
+    """dias: {fecha: (máx, mín, cielo 00-24, lluvia 00-24, [(dirección, km/h) por periodo])}"""
+    cuerpo = ""
+    for f, (mx, mn, cielo, lluvia, vientos) in dias.items():
+        cuerpo += (f'<dia fecha="{f}"><prob_precipitacion periodo="00-24">{lluvia}</prob_precipitacion>'
+                   '<prob_precipitacion periodo="00-12"></prob_precipitacion><cota_nieve_prov periodo="00-24"/>'
+                   f'<estado_cielo periodo="00-24" descripcion="x">{cielo}</estado_cielo>'
+                   '<estado_cielo periodo="00-12" descripcion=""></estado_cielo>')
+        for i, (rumbo, vel) in enumerate(vientos):
+            cuerpo += f'<viento periodo="{["00-24", "12-18", "18-24"][i]}"><direccion>{rumbo}</direccion><velocidad>{vel}</velocidad></viento>'
+        cuerpo += (f'<racha_max periodo="00-24"/><temperatura><maxima>{mx}</maxima><minima>{mn}</minima>'
+                   f'<dato hora="6">{mn}</dato></temperatura><sens_termica><maxima>{mx}</maxima>'
+                   f'<minima>{mn - 2}</minima></sens_termica></dia>')
+    return (f'<?xml version="1.0" encoding="ISO-8859-15"?><root><nombre>{nombre}</nombre><prediccion>'
+            + cuerpo + '</prediccion></root>').encode("iso-8859-15")
 
 
 class Respuesta(io.BytesIO):
@@ -45,36 +58,76 @@ class Respuesta(io.BytesIO):
 
 
 def base_open_meteo():
-    horas = {date(2026, 12, 14): {h: {"temp": 4.0 + h / 3} for h in range(24)},
-             date(2026, 12, 15): {h: {"temp": 3.0 + h / 3} for h in range(24)}}
-    dias = [{"fecha": date(2026, 12, 14), "max": 15, "min": 3},
-            {"fecha": date(2026, 12, 15), "max": 14, "min": 2},
-            {"fecha": date(2026, 12, 16), "max": 16, "min": 4}]
+    horas = {date(2026, 12, 14): {h: {"temp": 4.0 + h / 3, "icono": "nubes", "viento": 30, "dir": 90, "lluvia": 0}
+                                  for h in range(24)},
+             date(2026, 12, 15): {h: {"temp": 3.0 + h / 3, "icono": "nubes", "viento": 30, "dir": 90, "lluvia": 0}
+                                  for h in range(24)}}
+    dias = [{"fecha": date(2026, 12, 14), "max": 15, "min": 3, "icono": "nubes", "lluvia": 0},
+            {"fecha": date(2026, 12, 15), "max": 14, "min": 2, "icono": "nubes", "lluvia": 0},
+            {"fecha": date(2026, 12, 16), "max": 16, "min": 4, "icono": "nubes", "lluvia": 0}]
     return horas, dias
 
 
-class TestAemet(unittest.TestCase):
+class TestLectura(unittest.TestCase):
+    def test_iconos(self):
+        self.assertEqual(aemet.icono("11"), "sol")
+        self.assertEqual(aemet.icono("11n"), "luna")
+        self.assertEqual(aemet.icono("13n"), "luna_nubes")
+        self.assertEqual(aemet.icono("16"), "nubes")
+        self.assertEqual(aemet.icono("46"), "lluvia")
+        self.assertIsNone(aemet.icono(""))
+
+    def test_horaria(self):
+        with mock.patch("urllib.request.urlopen", return_value=Respuesta(xml_horaria(
+                {"2026-12-14": {14: (18, "11", "O", 7), 20: (12, "12n", "C", 0)},
+                 "2026-12-15": {0: (9, "11n", "NE", 5)}}))):
+            h = aemet.horaria(aemet.xml("https://x/municipios_h/localidad_h_30030.xml"))
+        hoy, man = date(2026, 12, 14), date(2026, 12, 15)
+        self.assertEqual(h[hoy][14], {"temp": 18.0, "icono": "sol", "viento": 7, "dir": 270, "lluvia": 40})
+        self.assertEqual(h[hoy][20], {"temp": 12.0, "icono": "luna_nubes", "viento": 0, "lluvia": 70})  # calma: sin dirección
+        self.assertEqual(h[hoy][3]["lluvia"], 0)
+        self.assertEqual(h[man][0]["lluvia"], 70)  # el bloque 19-01 del día anterior
+        self.assertEqual(h[man][0]["dir"], 45)
+
+    def test_diaria(self):
+        with mock.patch("urllib.request.urlopen", return_value=Respuesta(xml_diaria(
+                {"2026-12-14": (19, 8, "11", 0, [("O", 10), ("NO", 25), ("C", 0)])}))):
+            raiz = aemet.xml("https://x/municipios/localidad_30030.xml")
+        d = aemet.diaria(raiz)[date(2026, 12, 14)]
+        self.assertEqual(d, {"max": 19, "min": 8, "icono": "sol", "lluvia": 0, "viento": 25, "viento_dir": 315})
+        self.assertTrue(aemet.es_municipio(raiz, "Murcia"))
+        self.assertFalse(aemet.es_municipio(raiz, "Lorca"))
+        for esperado, fichero in (("El Ejido", "Ejido, El"), ("Alicante", "Alicante/Alacant"),
+                                  ("Caravaca", "Caravaca de la Cruz"), ("Águilas", "Aguilas")):
+            r = aemet.ET.fromstring(f"<root><nombre>{fichero}</nombre></root>")
+            self.assertTrue(aemet.es_municipio(r, esperado), fichero)
+
+
+class TestVistaNormal(unittest.TestCase):
     def setUp(self):
-        self.horaria = xml_horaria({"2026-12-14": {h: 8 + max(0, h - 8) for h in range(2, 24)},
-                                    "2026-12-15": {h: 7 for h in range(24)}})
-        self.diaria = xml_diaria({"2026-12-14": (19, 8), "2026-12-15": (19, 5)})
+        self.horaria = xml_horaria({"2026-12-14": {h: (8 + max(0, h - 8), "11" if 8 <= h < 18 else "11n", "O", 6)
+                                                   for h in range(2, 24)},
+                                    "2026-12-15": {h: (7, "13", "SE", 12) for h in range(24)}})
+        self.diaria = xml_diaria({"2026-12-14": (19, 8, "11", 0, [("O", 10)]),
+                                  "2026-12-15": (19, 5, "13", 20, [("SE", 15)])})
 
     def abrir(self, req, timeout=30):
         return Respuesta(self.horaria if "municipios_h" in req.full_url else self.diaria)
 
-    def test_sustituye_lo_que_da_aemet(self):
+    def test_aplica_todo_lo_de_aemet(self):
         horas, dias = base_open_meteo()
         with mock.patch("urllib.request.urlopen", side_effect=self.abrir):
-            linea = datos.temperaturas_aemet(horas, dias, ahora=datetime(2026, 12, 14, 8, 50, tzinfo=TZ))
+            linea = datos.aplicar_aemet(horas, dias, ahora=datetime(2026, 12, 14, 8, 50, tzinfo=TZ))
         hoy = date(2026, 12, 14)
-        self.assertEqual(horas[hoy][8]["temp"], 8)          # AEMET
+        self.assertEqual(horas[hoy][8], {"temp": 8, "icono": "sol", "viento": 6, "dir": 270, "lluvia": 10})
         self.assertEqual(horas[hoy][16]["temp"], 16)
-        # AEMET no da las 0 y la 1: Open-Meteo corregido con la diferencia de las 2 (8 − 4,67)
+        self.assertEqual(horas[hoy][15]["lluvia"], 40)
+        # AEMET no da las 0 y la 1: temperatura de Open-Meteo corregida con la diferencia de las 2
         self.assertAlmostEqual(horas[hoy][0]["temp"], 4.0 + 8 - (4.0 + 2 / 3))
-        self.assertAlmostEqual(horas[hoy][1]["temp"], 4.0 + 1 / 3 + 8 - (4.0 + 2 / 3))
-        self.assertEqual((dias[0]["max"], dias[0]["min"]), (19, 8))
-        self.assertEqual((dias[1]["max"], dias[1]["min"]), (19, 5))
-        self.assertEqual((dias[2]["max"], dias[2]["min"]), (16, 4))  # sin AEMET: Open-Meteo
+        self.assertEqual(horas[hoy][0]["icono"], "nubes")  # y el resto se queda de Open-Meteo
+        self.assertEqual(horas[date(2026, 12, 15)][12]["dir"], 135)
+        self.assertEqual([(d["max"], d["min"], d["icono"], d["lluvia"]) for d in dias],
+                         [(19, 8, "sol", 0), (19, 5, "poco_nuboso", 20), (16, 4, "nubes", 0)])
         self.assertIn("AEMET 8.0°", linea)
         self.assertIn("Open-Meteo 6.7°", linea)
 
@@ -86,16 +139,51 @@ class TestAemet(unittest.TestCase):
                 return Respuesta(self.horaria)
             raise OSError("HTTP 500")
         with mock.patch("urllib.request.urlopen", side_effect=abrir):
-            datos.temperaturas_aemet(horas, dias, ahora=datetime(2026, 12, 14, 8, 50, tzinfo=TZ))
-        self.assertEqual((dias[0]["max"], dias[0]["min"]), (23, 8))   # 22 horas de AEMET
+            datos.aplicar_aemet(horas, dias, ahora=datetime(2026, 12, 14, 8, 50, tzinfo=TZ))
+        self.assertEqual((dias[0]["max"], dias[0]["min"]), (23, 8))
         self.assertEqual((dias[1]["max"], dias[1]["min"]), (7, 7))
 
     def test_si_falla_no_toca_nada(self):
         horas, dias = base_open_meteo()
         with mock.patch("urllib.request.urlopen", side_effect=OSError("sin red")):
             with self.assertRaises(OSError):
-                datos.temperaturas_aemet(horas, dias)
+                datos.aplicar_aemet(horas, dias)
         self.assertEqual(base_open_meteo(), (horas, dias))
+
+
+class TestMapaAemet(unittest.TestCase):
+    def test_aemet_y_respaldo(self):
+        hoy, man = date(2026, 12, 14), date(2026, 12, 15)
+        nombres = {v: k for k, v in mapa.MUNICIPIOS.items()}
+
+        def abrir(req, timeout=30):
+            codigo = req.full_url.split("localidad_")[1][:5]
+            nombre = nombres[codigo]
+            if nombre == "Lorca":
+                raise OSError("HTTP 404")
+            if nombre == "Yecla":
+                nombre = "Jumilla"  # código equivocado: no se usa
+            return Respuesta(xml_diaria({"2026-12-14": (20, 9, "12", 10, [("O", 22)]),
+                                         "2026-12-15": (18, 7, "15", 60, [("NE", 35)])}, nombre))
+
+        def open_meteo(url, headers=None, timeout=30):
+            d = {"time": [hoy.isoformat(), man.isoformat()], "weather_code": [0, 0],
+                 "temperature_2m_max": [15.0, 14.0], "temperature_2m_min": [3.0, 2.0],
+                 "precipitation_probability_max": [0, 0], "wind_speed_10m_max": [10.0, 10.0],
+                 "wind_direction_10m_dominant": [90, 90]}
+            return [{"daily": d} for _ in mapa.LUGARES]
+
+        with mock.patch("urllib.request.urlopen", side_effect=abrir), \
+                mock.patch.object(datos, "_get_json", side_effect=open_meteo), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as salida:
+            m_hoy, m_man = mapa.datos_mapas([(hoy, "Lunes 14 dic", "hoy"), (man, "Martes 15 dic", "manana")], "9:00")
+        self.assertEqual(m_hoy["lugares"]["Murcia"], {"icono": "poco_nuboso", "max": 20, "min": 9, "lluvia": 10,
+                                                      "viento": 22, "viento_dir": 270})
+        self.assertEqual(m_man["lugares"]["Albacete"]["max"], 18)
+        self.assertEqual(m_hoy["lugares"]["Lorca"]["max"], 15)  # AEMET falló: Open-Meteo
+        self.assertEqual(m_hoy["lugares"]["Yecla"]["max"], 15)  # fichero de otro municipio: Open-Meteo
+        self.assertIn("16/18 localidades con AEMET", salida.getvalue())
+        self.assertIn("Yecla (el fichero es de Jumilla)", salida.getvalue())
 
 
 if __name__ == "__main__":
