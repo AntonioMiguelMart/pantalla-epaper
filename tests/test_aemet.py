@@ -284,3 +284,20 @@ class TestSinOpenMeteo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTramos(unittest.TestCase):
+    def test_tramos_2_0td(self):
+        lunes, sabado, festivo = date(2026, 12, 14), date(2026, 12, 19), date(2026, 12, 8)
+        self.assertEqual([datos.tramo_2_0td(lunes, h) for h in (0, 7, 8, 9, 10, 13, 14, 17, 18, 21, 22, 23)],
+                         ["valle", "valle", "llano", "llano", "punta", "punta", "llano", "llano",
+                          "punta", "punta", "llano", "llano"])
+        self.assertEqual({datos.tramo_2_0td(sabado, h) for h in range(24)}, {"valle"})
+        self.assertEqual({datos.tramo_2_0td(festivo, h) for h in range(24)}, {"valle"})
+
+    def test_cabecera_con_la_luz_de_ahora(self):
+        import render
+        for tramo in ("punta", "llano", "valle"):
+            d = render.ejemplo("manana", 21)
+            d["luz_ahora"] = {"hora": 21, "tramo": tramo, "precio": d["ahora_precio"]}
+            self.assertEqual(render.dibujar(d).size, (800, 480))

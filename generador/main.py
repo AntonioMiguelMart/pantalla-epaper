@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from datetime import time as hora_reloj
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from datos import (TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, aplicar_aemet, esqueleto, tiempo,  # noqa: E402
+from datos import (TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, aplicar_aemet, esqueleto, tiempo, tramo_2_0td,  # noqa: E402
                    viento_por_horas)
 from avisos import aviso_para, avisos_del_dia, avisos_provincias, avisos_zona  # noqa: E402
 from render import PANEL_LOCAL, a_bin, dibujar  # noqa: E402
@@ -148,7 +148,11 @@ def main():
             "precios": precios_sig if sig else precios_dia, "ahora_precio": precios_dia[hora],
             "temp": temp, "lluvia": lluvia, "iconos": iconos, "semana": semana, "panel_local": None,
             "viento": viento, "viento_dir": viento_dir, "iconos_hora": iconos_por_horas(horas[dia]),
-            "max_min": (info["max"], info["min"]) if info else None, "aviso": aviso, "lugar": "Alquerías",
+            "max_min": (info["max"], info["min"]) if info else None, "aviso": aviso,
+            # Viendo la luz de mañana, el precio de ahora no está en la gráfica: va en la cabecera
+            # (tramo y precio de esta hora) en lugar de la localidad
+            "lugar": None if sig else "Alquerías",
+            "luz_ahora": {"hora": hora, "tramo": tramo_2_0td(fecha, hora), "precio": precios_dia[hora]} if sig else None,
             "sol": (info["amanece"], info["atardece"]) if info and info.get("amanece") and info.get("atardece") else None,
         }, dia
 

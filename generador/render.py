@@ -176,9 +176,27 @@ def dibujar(datos):
             d.text((x + (a - d.textlength(hhmm, font=f_sh)) / 2, 30), hhmm, font=f_sh, fill=BLACK)
             x += a + 14
 
-    # Localidad en el centro, entre la fecha y el bloque de la derecha
+    # En el centro, entre la fecha y el bloque de la derecha: con la luz de mañana, el tramo y el
+    # precio de la hora actual (que no está en la gráfica); si no, la localidad con su limón
+    luz = datos.get("luz_ahora")
     lugar = datos.get("lugar")
-    if lugar:
+    if luz:
+        f_et, f_tr, f_pr, f_un = font("SemiBold", 12), font("Bold", 13), font("Bold", 20), font("SemiBold", 13)
+        etiqueta = f"AHORA · {luz['hora']}-{luz['hora'] + 1} h"
+        tramo, precio = luz["tramo"].upper(), eur(luz["precio"])
+        an_tr = d.textlength(tramo, font=f_tr) + 14
+        ancho_pr = d.textlength(precio, font=f_pr) + d.textlength(" €/kWh", font=f_un)
+        wl = max(d.textlength(etiqueta, font=f_et), an_tr + 8 + ancho_pr)
+        izq = 24 + d.textlength(datos["titulo_dia"], font=font("Bold", 26)) + 16
+        xl = min(max(W / 2 - wl / 2, izq), x0 - 16 - wl)
+        d.text((xl, 12), etiqueta, font=f_et, fill=DARK)
+        fondo, letra = {"punta": (BLACK, WHITE), "llano": (DARK, WHITE)}.get(luz["tramo"], (LIGHT, BLACK))
+        d.rounded_rectangle([xl, 31, xl + an_tr, 50], radius=5, fill=fondo, outline=BLACK, width=1)
+        d.text((xl + 7, 32), tramo, font=f_tr, fill=letra)
+        xp = xl + an_tr + 8
+        d.text((xp, 27), precio, font=f_pr, fill=BLACK)
+        d.text((xp + d.textlength(precio, font=f_pr), 34), " €/kWh", font=f_un, fill=BLACK)
+    elif lugar:
         f_lu = font("SemiBold", 18)
         wl = 40 + d.textlength(lugar, font=f_lu)
         izq = 24 + d.textlength(datos["titulo_dia"], font=font("Bold", 26)) + 16

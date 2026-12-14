@@ -99,6 +99,19 @@ def _esios_token(dia: date):
     return _a_24_horas(pares)
 
 
+# Tramos de la tarifa 2.0TD (península): sábados, domingos y festivos nacionales de fecha fija son
+# valle todo el día; el resto, valle de 0 a 8, punta de 10 a 14 y de 18 a 22, y llano lo demás.
+FESTIVOS_NACIONALES = {(1, 1), (1, 6), (5, 1), (8, 15), (10, 12), (11, 1), (12, 6), (12, 8), (12, 25)}
+
+
+def tramo_2_0td(fecha: date, hora: int) -> str:
+    if fecha.weekday() >= 5 or (fecha.month, fecha.day) in FESTIVOS_NACIONALES or hora < 8:
+        return "valle"
+    if 10 <= hora < 14 or 18 <= hora < 22:
+        return "punta"
+    return "llano"
+
+
 def precios_pvpc(dia: date):
     """Devuelve (precios[24], fuente) o (None, motivo) si aún no están publicados o fallan las fuentes."""
     errores = []
