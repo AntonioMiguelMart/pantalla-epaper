@@ -197,6 +197,25 @@ def _interpolar(puntos, h):
     return puntos[max(antes)] if antes else puntos[min(despues)]
 
 
+def esqueleto(hoy, n_dias=7):
+    """Estructura vacía de tiempo() para cuando Open-Meteo no responde: la rellena AEMET."""
+    horas = {hoy + timedelta(days=k): {h: {"temp": None, "lluvia": 0, "icono": None, "viento": None, "dir": None}
+                                       for h in range(24)} for k in range(2)}
+    dias = [{"fecha": hoy + timedelta(days=k), "icono": None, "max": None, "min": None, "lluvia": 0,
+             "amanece": None, "atardece": None} for k in range(n_dias)]
+    return horas, dias
+
+
+def _rellenar_vecinos(horas_dia, clave):
+    """Huecos (None) de una clave con el valor de la hora más cercana que lo tenga."""
+    con = [h for h, x in horas_dia.items() if x.get(clave) is not None]
+    if not con:
+        return
+    for h, x in horas_dia.items():
+        if x.get(clave) is None:
+            x[clave] = horas_dia[min(con, key=lambda k: abs(k - h))][clave]
+
+
 def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None, memoria=None):
     """Pone en `horas` y `dias` (los de tiempo()) lo que da AEMET: por hora temperatura, icono,
     viento y lluvia (hoy y mañana); por día máxima, mínima, icono y lluvia (7 días).
@@ -211,7 +230,8 @@ def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None, memoria=No
     import aemet
     ahora = ahora or datetime.now(TZ)
     previas = {f: {h: x["temp"] for h, x in hs.items()} for f, hs in horas.items()}
-    nueva = aemet.horaria(aemet.xml(aemet.HORARIA.format(m=municipio)))
+    raiz = aemet.xml(aemet.HORARIA.format(m=municipio))
+    nueva, sol = aemet.horaria(raiz), aemet.sol(raiz)
     memo = _memoria_a_python(memoria)
     for fecha, hs in nueva.items():
         for h, x in hs.items():
@@ -240,6 +260,8 @@ def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None, memoria=No
             for h, x in horas[fecha].items():
                 if h not in hs or "temp" not in hs[h]:
                     x["temp"] = _interpolar(puntos, h)
+        for clave in ("icono", "viento", "dir"):  # solo hay huecos sin Open-Meteo
+            _rellenar_vecinos(horas[fecha], clave)
     for d in dias:
         x = diaria.get(d["fecha"], {})
         if "max" in x:
@@ -251,6 +273,8 @@ def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None, memoria=No
         for clave in ("icono", "lluvia"):
             if clave in x:
                 d[clave] = x[clave]
+        if not d.get("amanece") and d["fecha"] in sol:
+            d["amanece"], d["atardece"] = sol[d["fecha"]]
     f, h = ahora.date(), ahora.hour
     om, ae = previas.get(f, {}).get(h), memo.get(f, {}).get(h, {}).get("temp")
     hoy = next((d for d in dias if d["fecha"] == f), None)

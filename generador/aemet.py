@@ -144,6 +144,16 @@ def horaria(raiz):
     return {f: {h: dict(x) for h, x in hs.items() if x} for f, hs in salida.items()}
 
 
+def sol(raiz):
+    """{fecha: ("8:12", "17:45")}: salida y puesta del sol de la horaria (atributos orto y ocaso)."""
+    salida = {}
+    for dia in raiz.iter("dia"):
+        orto, ocaso = dia.get("orto"), dia.get("ocaso")
+        if orto and ocaso:
+            salida[date.fromisoformat(dia.get("fecha")[:10])] = tuple(f"{int(t[:2])}:{t[3:5]}" for t in (orto, ocaso))
+    return salida
+
+
 def diaria(raiz):
     """{fecha: {"max", "min", "horas": {6: t, 12: t, 18: t, 24: t}, "icono", "lluvia", "viento",
     "viento_dir"}} con lo que venga."""

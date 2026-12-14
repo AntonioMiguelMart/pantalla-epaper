@@ -6,6 +6,7 @@ from datetime import date, datetime
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "generador"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aemet  # noqa: E402
 import datos  # noqa: E402
 import mapa  # noqa: E402
@@ -227,6 +228,48 @@ class TestMapaAemet(unittest.TestCase):
         self.assertEqual(m_hoy["lugares"]["Yecla"]["max"], 15)  # fichero de otro municipio: Open-Meteo
         self.assertIn("16/18 localidades con AEMET", salida.getvalue())
         self.assertIn("Yecla (el fichero es de Jumilla)", salida.getvalue())
+
+
+class TestSinOpenMeteo(unittest.TestCase):
+    """14-dic-2026: Open-Meteo no respondió y la publicación entera falló. Ahora sigue con AEMET."""
+
+    def test_publica_solo_con_aemet(self):
+        import json
+        import tempfile
+        import main
+        import test_generador as tg
+        momento = datetime(2026, 12, 14, 12, 5, tzinfo=TZ)
+        horaria = xml_horaria({"2026-12-14": {h: (8 + max(0, h - 8), "11", "O", 6) for h in range(7, 24)},
+                               "2026-12-15": {h: (7, "13", "SE", 12) for h in range(24)}})
+        nombres = {v: k for k, v in mapa.MUNICIPIOS.items()}
+
+        def abrir(req, timeout=30):
+            if "municipios_h" in req.full_url:
+                return Respuesta(horaria)
+            nombre = nombres[req.full_url.split("localidad_")[1][:5]]
+            return Respuesta(xml_diaria({f"2026-12-{d}": (19, 7, "12", 10, [("O", 10)]) for d in range(14, 21)}, nombre))
+
+        def red(url, headers=None, timeout=30):
+            if "open-meteo" in url:
+                raise TimeoutError("The handshake operation timed out")
+            return tg.redata_respuesta(date.fromisoformat(url.split("start_date=")[1][:10]), base=100.0)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(datos, "_get_json", side_effect=red), \
+                mock.patch("urllib.request.urlopen", side_effect=abrir), \
+                mock.patch.object(main, "ahora", return_value=momento), \
+                mock.patch.object(main, "leer_publicado", side_effect=OSError("404")), \
+                mock.patch.object(main, "avisos_zona", return_value=[]), \
+                mock.patch.object(main, "avisos_provincias", return_value=[]), \
+                mock.patch.object(sys, "argv", ["main.py", "--salida", tmp]), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as salida:
+            self.assertEqual(main.main(), 0)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "pantalla.bin")))
+            self.assertTrue(os.path.exists(os.path.join(tmp, "mapa_hoy.bin")))
+            memoria = json.load(open(os.path.join(tmp, "aemet_horas.json"), encoding="utf-8"))
+        self.assertIn("todo de AEMET", salida.getvalue())
+        self.assertIn("18/18 localidades con AEMET", salida.getvalue())
+        self.assertEqual(memoria["2026-12-14"]["12"]["temp"], 12.0)
 
 
 if __name__ == "__main__":

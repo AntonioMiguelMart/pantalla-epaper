@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from datetime import time as hora_reloj
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from datos import (TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, aplicar_aemet, tiempo,  # noqa: E402
+from datos import (TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, aplicar_aemet, esqueleto, tiempo,  # noqa: E402
                    viento_por_horas)
 from avisos import aviso_para, avisos_del_dia, avisos_provincias, avisos_zona  # noqa: E402
 from render import PANEL_LOCAL, a_bin, dibujar  # noqa: E402
@@ -100,7 +100,13 @@ def main():
         print(f"ERROR: no hay precios de hoy: {f_hoy}")
         return 1
     p_man, f_man = precios_pvpc(man_f) if now.hour >= 19 else (None, "no toca")
-    horas, dias = tiempo()
+    try:
+        horas, dias = tiempo()
+        solo_aemet = False
+    except Exception as e:  # noqa: BLE001 — Open-Meteo es solo el respaldo: se sigue con AEMET
+        print(f"Open-Meteo no disponible, todo de AEMET: {type(e).__name__}: {e}")
+        horas, dias = esqueleto(now.date())
+        solo_aemet = True
     memoria_aemet = None
     try:
         try:
@@ -113,7 +119,10 @@ def main():
             print(f"Temperaturas {f} en pantalla: " +
                   " ".join(f"{h}h {horas[f][h]['temp']:.0f}" for h in sorted(horas[f])))
     except Exception as e:  # noqa: BLE001 — sin AEMET se queda la previsión de Open-Meteo
+        if solo_aemet:
+            raise RuntimeError("Ni Open-Meteo ni AEMET: no hay tiempo que mostrar") from e
         print(f"Previsión de AEMET no disponible, uso Open-Meteo: {type(e).__name__}: {e}")
+    dias = [d for d in dias if d.get("max") is not None and d.get("icono")]
     lista_avisos = avisos_zona()  # avisos de AEMET para la Vega del Segura ([] si no hay o falla)
     generado = f"{now:%H:%M}"
 
