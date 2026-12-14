@@ -169,6 +169,94 @@ def tiempo():
     return horas, dias
 
 
+# ---------------------------------------------------------------------------
+# Temperaturas de AEMET (previsión del municipio de Murcia, del que Alquerías es pedanía).
+# Open-Meteo se queda corto en la Vega (unos 3° menos al amanecer el 14-dic-2026: 4° frente a 7°
+# reales; AEMET daba 9°), así que las temperaturas de Alquerías salen de AEMET donde las haya.
+# Ficheros públicos, sin clave: horaria (hoy y mañana) y diaria (7 días).
+# ---------------------------------------------------------------------------
+MUNICIPIO_AEMET = "30030"
+AEMET_HORARIA = "https://www.aemet.es/xml/municipios_h/localidad_h_{m}.xml"
+AEMET_DIARIA = "https://www.aemet.es/xml/municipios/localidad_{m}.xml"
+
+
+def _xml_aemet(url):
+    import xml.etree.ElementTree as ET
+    req = urllib.request.Request(url, headers={"User-Agent": UA["User-Agent"]})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        crudo = r.read()
+    cabecera = crudo[:200].decode("ascii", "ignore")
+    codif = "iso-8859-15" if "8859-15" in cabecera.lower() else "iso-8859-1" if "8859-1" in cabecera.lower() else "utf-8"
+    texto = crudo.decode(codif, "replace")
+    if texto.startswith("<?xml"):
+        texto = texto[texto.index("?>") + 2:]
+    return ET.fromstring(texto)
+
+
+def leer_aemet_horaria(raiz):
+    """{fecha: {hora: temperatura}} de la previsión horaria."""
+    salida = defaultdict(dict)
+    for dia in raiz.iter("dia"):
+        fecha = date.fromisoformat(dia.get("fecha")[:10])
+        for t in dia.findall("temperatura"):
+            if t.get("periodo") is not None and (t.text or "").strip():
+                salida[fecha][int(t.get("periodo"))] = float(t.text)
+    return dict(salida)
+
+
+def leer_aemet_diaria(raiz):
+    """{fecha: (máxima, mínima)} de la previsión diaria."""
+    salida = {}
+    for dia in raiz.iter("dia"):
+        t = dia.find("temperatura")
+        if t is None:
+            continue
+        mx, mn = (t.findtext("maxima") or "").strip(), (t.findtext("minima") or "").strip()
+        if mx and mn:
+            salida[date.fromisoformat(dia.get("fecha")[:10])] = (int(mx), int(mn))
+    return salida
+
+
+def temperaturas_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None):
+    """Pone en `horas` y `dias` (los de tiempo()) las temperaturas de AEMET donde las haya.
+
+    Las horas y días que AEMET no da se quedan con las de Open-Meteo. Devuelve una línea para el
+    registro con las dos previsiones de la hora actual, para poder compararlas con lo real."""
+    ahora = ahora or datetime.now(TZ)
+    previas = {f: {h: x["temp"] for h, x in hs.items()} for f, hs in horas.items()}
+    horaria = leer_aemet_horaria(_xml_aemet(AEMET_HORARIA.format(m=municipio)))
+    for fecha, hs in horaria.items():
+        if fecha not in horas or not hs:
+            continue
+        for h, t in hs.items():
+            if h in horas[fecha]:
+                horas[fecha][h]["temp"] = t
+        # Horas que AEMET no da (la madrugada ya pasada): Open-Meteo corregido con la diferencia de la
+        # hora de AEMET más cercana, para que la fila no pegue un salto
+        for h, x in horas[fecha].items():
+            if h not in hs:
+                cerca = min(hs, key=lambda k: abs(k - h))
+                if cerca in previas[fecha]:
+                    x["temp"] = previas[fecha][h] + hs[cerca] - previas[fecha][cerca]
+    try:
+        diaria = leer_aemet_diaria(_xml_aemet(AEMET_DIARIA.format(m=municipio)))
+    except Exception as e:  # noqa: BLE001 — sin la diaria, máximas y mínimas salen de la horaria
+        print(f"Previsión diaria de AEMET no disponible: {type(e).__name__}: {e}")
+        diaria = {}
+    for d in dias:
+        if d["fecha"] in diaria:
+            d["max"], d["min"] = diaria[d["fecha"]]
+        elif len(horaria.get(d["fecha"], {})) >= 20:
+            vals = list(horaria[d["fecha"]].values())
+            d["max"], d["min"] = round(max(vals)), round(min(vals))
+    f, h = ahora.date(), ahora.hour
+    om, ae = previas.get(f, {}).get(h), horaria.get(f, {}).get(h)
+    hoy = next((d for d in dias if d["fecha"] == f), None)
+    return (f"Temperatura {h}:00 — AEMET {ae if ae is not None else '—'}°, Open-Meteo "
+            f"{round(om, 1) if om is not None else '—'}° · hoy máx/mín {hoy['max'] if hoy else '—'}/"
+            f"{hoy['min'] if hoy else '—'} (AEMET)")
+
+
 def por_horas(horas_dia):
     """Convierte {hora: {...}} en listas de 24 valores (rellenando huecos con el vecino)."""
     temp, lluvia, iconos = [], [], {}

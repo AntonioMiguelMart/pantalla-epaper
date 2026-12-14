@@ -26,7 +26,8 @@ from datetime import datetime, timedelta
 from datetime import time as hora_reloj
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from datos import TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, tiempo, viento_por_horas  # noqa: E402
+from datos import (TZ, ahora, iconos_por_horas, por_horas, precios_pvpc, temperaturas_aemet, tiempo,  # noqa: E402
+                   viento_por_horas)
 from avisos import aviso_para, avisos_del_dia, avisos_provincias, avisos_zona  # noqa: E402
 from render import PANEL_LOCAL, a_bin, dibujar  # noqa: E402
 from mapa import datos_mapas, dibujar_mapa  # noqa: E402
@@ -89,6 +90,10 @@ def main():
         return 1
     p_man, f_man = precios_pvpc(man_f) if now.hour >= 19 else (None, "no toca")
     horas, dias = tiempo()
+    try:
+        print(temperaturas_aemet(horas, dias, ahora=now))
+    except Exception as e:  # noqa: BLE001 — sin AEMET se quedan las temperaturas de Open-Meteo
+        print(f"Temperaturas de AEMET no disponibles, uso Open-Meteo: {type(e).__name__}: {e}")
     lista_avisos = avisos_zona()  # avisos de AEMET para la Vega del Segura ([] si no hay o falla)
     generado = f"{now:%H:%M}"
 
