@@ -89,6 +89,12 @@ class TestLectura(unittest.TestCase):
         self.assertEqual(h[man][0]["lluvia"], 70)  # el bloque 19-01 del día anterior
         self.assertEqual(h[man][0]["dir"], 45)
 
+    def test_codificacion(self):
+        for codif in ("utf-8", "iso-8859-15"):  # declara ISO-8859-15 y a veces llega en UTF-8
+            crudo = ('<?xml version="1.0" encoding="ISO-8859-15"?><root><nombre>Águilas</nombre></root>').encode(codif)
+            with mock.patch("urllib.request.urlopen", return_value=Respuesta(crudo)):
+                self.assertEqual(aemet.xml("https://x").findtext("nombre"), "Águilas", codif)
+
     def test_diaria(self):
         with mock.patch("urllib.request.urlopen", return_value=Respuesta(xml_diaria(
                 {"2026-12-14": (19, 8, "11", 0, [("O", 10), ("NO", 25), ("C", 0)])}))):

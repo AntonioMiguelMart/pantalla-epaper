@@ -25,9 +25,13 @@ def xml(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=30) as r:
         crudo = r.read()
-    cabecera = crudo[:200].decode("ascii", "ignore").lower()
-    codif = "iso-8859-15" if "8859-15" in cabecera else "iso-8859-1" if "8859-1" in cabecera else "utf-8"
-    texto = crudo.decode(codif, "replace")
+    # AEMET declara ISO-8859-15 pero algunos ficheros vienen en UTF-8 («Ãguilas»): se prueba primero
+    # UTF-8, que con tildes en ISO-8859 casi nunca es válido, y si no, lo declarado
+    try:
+        texto = crudo.decode("utf-8")
+    except UnicodeDecodeError:
+        cabecera = crudo[:200].decode("ascii", "ignore").lower()
+        texto = crudo.decode("iso-8859-15" if "8859-15" in cabecera else "iso-8859-1", "replace")
     if texto.startswith("<?xml"):
         texto = texto[texto.index("?>") + 2:]
     return ET.fromstring(texto)
