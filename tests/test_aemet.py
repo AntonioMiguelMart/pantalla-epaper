@@ -144,9 +144,10 @@ class TestVistaNormal(unittest.TestCase):
     def test_aplica_todo_lo_de_aemet(self):
         horas, dias, linea, _ = self.aplicar()
         hoy = date(2026, 12, 14)
-        self.assertEqual(horas[hoy][8], {"temp": 8, "icono": "sol", "viento": 6, "dir": 270, "lluvia": 10})
+        # La lluvia sigue de Open-Meteo, hora a hora (en base_open_meteo, 0)
+        self.assertEqual(horas[hoy][8], {"temp": 8, "icono": "sol", "viento": 6, "dir": 270, "lluvia": 0})
         self.assertEqual(horas[hoy][16]["temp"], 16)
-        self.assertEqual(horas[hoy][15]["lluvia"], 40)
+        self.assertEqual(horas[hoy][15]["lluvia"], 0)
         self.assertEqual(horas[date(2026, 12, 15)][12]["dir"], 135)
         self.assertEqual([(d["max"], d["min"], d["icono"], d["lluvia"]) for d in dias],
                          [(20, 7, "sol", 0), (19, 5, "poco_nuboso", 20), (16, 4, "nubes", 0)])
@@ -174,6 +175,15 @@ class TestVistaNormal(unittest.TestCase):
         self.assertNotIn("2026-12-01", memo)        # lo viejo se tira
         self.assertEqual(memo["2026-12-14"]["5"]["temp"], 8.0)
         self.assertEqual(memo["2026-12-14"]["7"]["temp"], 8)
+
+    def test_sin_open_meteo_la_lluvia_sale_de_los_bloques_de_aemet(self):
+        horas, dias = datos.esqueleto(date(2026, 12, 14))
+        with mock.patch("urllib.request.urlopen", side_effect=self.abrir):
+            datos.aplicar_aemet(horas, dias, ahora=datetime(2026, 12, 14, 11, 0, tzinfo=TZ))
+        hoy = date(2026, 12, 14)
+        self.assertEqual([horas[hoy][h]["lluvia"] for h in (3, 8, 15, 21)], [0, 10, 40, 70])
+        self.assertEqual(horas[hoy][3]["icono"], "luna")  # sin Open-Meteo, del vecino más cercano de AEMET
+        self.assertEqual(dias[0]["amanece"], "8:12")
 
     def test_sin_diaria_usa_la_horaria(self):
         horas, dias = base_open_meteo()

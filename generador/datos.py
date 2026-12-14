@@ -199,7 +199,7 @@ def _interpolar(puntos, h):
 
 def esqueleto(hoy, n_dias=7):
     """Estructura vacía de tiempo() para cuando Open-Meteo no responde: la rellena AEMET."""
-    horas = {hoy + timedelta(days=k): {h: {"temp": None, "lluvia": 0, "icono": None, "viento": None, "dir": None}
+    horas = {hoy + timedelta(days=k): {h: {"temp": None, "lluvia": None, "icono": None, "viento": None, "dir": None}
                                        for h in range(24)} for k in range(2)}
     dias = [{"fecha": hoy + timedelta(days=k), "icono": None, "max": None, "min": None, "lluvia": 0,
              "amanece": None, "atardece": None} for k in range(n_dias)]
@@ -217,8 +217,9 @@ def _rellenar_vecinos(horas_dia, clave):
 
 
 def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None, memoria=None):
-    """Pone en `horas` y `dias` (los de tiempo()) lo que da AEMET: por hora temperatura, icono,
-    viento y lluvia (hoy y mañana); por día máxima, mínima, icono y lluvia (7 días).
+    """Pone en `horas` y `dias` (los de tiempo()) lo que da AEMET: por hora temperatura, icono y
+    viento (hoy y mañana); por día máxima, mínima, icono y lluvia (7 días). La lluvia por horas se
+    queda de Open-Meteo (AEMET solo la da por bloques de 6 horas) salvo que no la haya.
 
     AEMET va quitando de su previsión horaria las horas ya pasadas, así que se guarda lo que da
     en cada publicación (`memoria`, publicada en aemet_horas.json) y las horas pasadas conservan
@@ -246,9 +247,13 @@ def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None, memoria=No
         hs = memo.get(fecha, {})
         for h, x in hs.items():
             if h in horas[fecha]:
-                for clave in ("temp", "icono", "viento", "dir", "lluvia"):
+                for clave in ("temp", "icono", "viento", "dir"):
                     if clave in x:
                         horas[fecha][h][clave] = x[clave]
+                # La lluvia, hora a hora, sigue de Open-Meteo: AEMET solo da bloques de 6 horas, que
+                # se usan si Open-Meteo no ha respondido
+                if "lluvia" in x and horas[fecha][h].get("lluvia") is None:
+                    horas[fecha][h]["lluvia"] = x["lluvia"]
         puntos = {h: x["temp"] for h, x in hs.items() if "temp" in x}
         refs = diaria.get(fecha, {}).get("horas", {})
         for h, t in refs.items():
@@ -262,6 +267,9 @@ def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None, memoria=No
                     x["temp"] = _interpolar(puntos, h)
         for clave in ("icono", "viento", "dir"):  # solo hay huecos sin Open-Meteo
             _rellenar_vecinos(horas[fecha], clave)
+        for x in horas[fecha].values():
+            if x.get("lluvia") is None:
+                x["lluvia"] = 0
     for d in dias:
         x = diaria.get(d["fecha"], {})
         if "max" in x:

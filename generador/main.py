@@ -118,6 +118,8 @@ def main():
         for f in sorted(horas)[:2]:
             print(f"Temperaturas {f} en pantalla: " +
                   " ".join(f"{h}h {horas[f][h]['temp']:.0f}" for h in sorted(horas[f])))
+            print(f"Lluvia {f} en pantalla (%): " +
+                  " ".join(f"{h}h {horas[f][h]['lluvia']:.0f}" for h in sorted(horas[f])))
     except Exception as e:  # noqa: BLE001 — sin AEMET se queda la previsión de Open-Meteo
         if solo_aemet:
             raise RuntimeError("Ni Open-Meteo ni AEMET: no hay tiempo que mostrar") from e
