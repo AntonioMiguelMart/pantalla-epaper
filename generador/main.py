@@ -92,6 +92,9 @@ def main():
     horas, dias = tiempo()
     try:
         print(aplicar_aemet(horas, dias, ahora=now))
+        for f in sorted(horas)[:2]:
+            print(f"Temperaturas {f} en pantalla: " +
+                  " ".join(f"{h}h {horas[f][h]['temp']:.0f}" for h in sorted(horas[f])))
     except Exception as e:  # noqa: BLE001 — sin AEMET se queda la previsión de Open-Meteo
         print(f"Previsión de AEMET no disponible, uso Open-Meteo: {type(e).__name__}: {e}")
     lista_avisos = avisos_zona()  # avisos de AEMET para la Vega del Segura ([] si no hay o falla)
