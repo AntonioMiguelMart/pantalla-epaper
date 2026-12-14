@@ -145,7 +145,8 @@ def horaria(raiz):
 
 
 def diaria(raiz):
-    """{fecha: {"max", "min", "icono", "lluvia", "viento", "viento_dir"}} con lo que venga."""
+    """{fecha: {"max", "min", "horas": {6: t, 12: t, 18: t, 24: t}, "icono", "lluvia", "viento",
+    "viento_dir"}} con lo que venga."""
     salida = {}
     for dia in raiz.iter("dia"):
         fecha = date.fromisoformat(dia.get("fecha")[:10])
@@ -155,6 +156,10 @@ def diaria(raiz):
             mx, mn = _entero(t.findtext("maxima")), _entero(t.findtext("minima"))
             if mx is not None and mn is not None:
                 d["max"], d["min"] = mx, mn
+            puntos = {int(e.get("hora")): _entero(e.text) for e in t.findall("dato")
+                      if (e.get("hora") or "").isdigit() and _entero(e.text) is not None}
+            if puntos:
+                d["horas"] = puntos  # temperatura a las 6, 12, 18 y 24 h
         cielo = {e.get("periodo") or "00-24": e.text for e in dia.findall("estado_cielo")}
         for p in PERIODOS_DIA:
             if icono(cielo.get(p)):

@@ -177,58 +177,91 @@ def tiempo():
 MUNICIPIO_AEMET = "30030"
 
 
-def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None):
+def _memoria_a_python(memoria):
+    salida = {}
+    for f, hs in (memoria or {}).items():
+        try:
+            salida[date.fromisoformat(f)] = {int(h): dict(x) for h, x in hs.items()}
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return salida
+
+
+def _interpolar(puntos, h):
+    """Temperatura a la hora h entre los puntos conocidos {hora: t} (fuera de ellos, el más cercano)."""
+    antes = [k for k in puntos if k <= h]
+    despues = [k for k in puntos if k >= h]
+    if antes and despues:
+        a, b = max(antes), min(despues)
+        return puntos[a] if a == b else puntos[a] + (puntos[b] - puntos[a]) * (h - a) / (b - a)
+    return puntos[max(antes)] if antes else puntos[min(despues)]
+
+
+def aplicar_aemet(horas, dias, municipio=MUNICIPIO_AEMET, ahora=None, memoria=None):
     """Pone en `horas` y `dias` (los de tiempo()) lo que da AEMET: por hora temperatura, icono,
     viento y lluvia (hoy y mañana); por día máxima, mínima, icono y lluvia (7 días).
 
-    Lo que AEMET no da se queda con Open-Meteo; las temperaturas de esas horas (la madrugada ya
-    pasada) se corrigen con la diferencia de la hora de AEMET más cercana para que no haya saltos.
-    Si la horaria falla, lanza la excepción sin haber tocado nada. Devuelve una línea para el
-    registro con las dos previsiones de la hora actual."""
+    AEMET va quitando de su previsión horaria las horas ya pasadas, así que se guarda lo que da
+    en cada publicación (`memoria`, publicada en aemet_horas.json) y las horas pasadas conservan
+    el último valor que dio. Si de alguna hora no hay nada, su temperatura se saca de los puntos de
+    referencia de la diaria (6, 12, 18 y 24 h) y las horas vecinas; Open-Meteo solo queda para los
+    días de los que AEMET no da nada. Si la horaria falla, lanza la excepción sin tocar nada.
+
+    Devuelve (línea para el registro, memoria nueva para publicar)."""
     import aemet
     ahora = ahora or datetime.now(TZ)
     previas = {f: {h: x["temp"] for h, x in hs.items()} for f, hs in horas.items()}
-    horaria = aemet.horaria(aemet.xml(aemet.HORARIA.format(m=municipio)))
-    for fecha, hs in horaria.items():
-        if fecha not in horas:
-            continue
+    nueva = aemet.horaria(aemet.xml(aemet.HORARIA.format(m=municipio)))
+    memo = _memoria_a_python(memoria)
+    for fecha, hs in nueva.items():
         for h, x in hs.items():
-            if h not in horas[fecha]:
-                continue
-            destino = horas[fecha][h]
-            for clave in ("temp", "icono", "viento", "dir", "lluvia"):
-                if clave in x:
-                    destino[clave] = x[clave]
-        con_temp = [h for h, x in hs.items() if "temp" in x]
-        if con_temp:
-            for h, x in horas[fecha].items():
-                if h not in con_temp:
-                    cerca = min(con_temp, key=lambda k: abs(k - h))
-                    if h in previas[fecha] and cerca in previas[fecha]:
-                        x["temp"] = previas[fecha][h] + hs[cerca]["temp"] - previas[fecha][cerca]
+            memo.setdefault(fecha, {}).setdefault(h, {}).update(x)
+    memo = {f: hs for f, hs in memo.items() if f >= ahora.date() - timedelta(days=1)}
     try:
         diaria = aemet.diaria(aemet.xml(aemet.DIARIA.format(m=municipio)))
     except Exception as e:  # noqa: BLE001 — sin la diaria, máximas y mínimas salen de la horaria
         print(f"Previsión diaria de AEMET no disponible: {type(e).__name__}: {e}")
         diaria = {}
+    for fecha in horas:
+        hs = memo.get(fecha, {})
+        for h, x in hs.items():
+            if h in horas[fecha]:
+                for clave in ("temp", "icono", "viento", "dir", "lluvia"):
+                    if clave in x:
+                        horas[fecha][h][clave] = x[clave]
+        puntos = {h: x["temp"] for h, x in hs.items() if "temp" in x}
+        refs = diaria.get(fecha, {}).get("horas", {})
+        for h, t in refs.items():
+            puntos.setdefault(h, t)
+        ayer = memo.get(fecha - timedelta(days=1), {})
+        if 23 in ayer and "temp" in ayer[23]:
+            puntos.setdefault(-1, ayer[23]["temp"])
+        if puntos:
+            for h, x in horas[fecha].items():
+                if h not in hs or "temp" not in hs[h]:
+                    x["temp"] = _interpolar(puntos, h)
     for d in dias:
         x = diaria.get(d["fecha"], {})
         if "max" in x:
             d["max"], d["min"] = x["max"], x["min"]
         else:
-            temps = [y["temp"] for y in horaria.get(d["fecha"], {}).values() if "temp" in y]
+            temps = [y["temp"] for y in memo.get(d["fecha"], {}).values() if "temp" in y]
             if len(temps) >= 20:
                 d["max"], d["min"] = round(max(temps)), round(min(temps))
         for clave in ("icono", "lluvia"):
             if clave in x:
                 d[clave] = x[clave]
     f, h = ahora.date(), ahora.hour
-    om, ae = previas.get(f, {}).get(h), horaria.get(f, {}).get(h, {}).get("temp")
+    om, ae = previas.get(f, {}).get(h), memo.get(f, {}).get(h, {}).get("temp")
     hoy = next((d for d in dias if d["fecha"] == f), None)
-    return (f"Temperatura {h}:00 — AEMET {ae if ae is not None else '—'}°, Open-Meteo "
-            f"{round(om, 1) if om is not None else '—'}° · hoy máx/mín {hoy['max'] if hoy else '—'}/"
-            f"{hoy['min'] if hoy else '—'} · AEMET: {sum(len(v) for v in horaria.values())} horas, "
-            f"{len(diaria)} días")
+    guardadas = sum(1 for hh, x in memo.get(f, {}).items()
+                    if "temp" in x and "temp" not in nueva.get(f, {}).get(hh, {}))
+    linea = (f"Temperatura {h}:00 — AEMET {ae if ae is not None else '—'}°, Open-Meteo "
+             f"{round(om, 1) if om is not None else '—'}° · hoy máx/mín {hoy['max'] if hoy else '—'}/"
+             f"{hoy['min'] if hoy else '—'} · AEMET: {sum(len(v) for v in nueva.values())} horas nuevas, "
+             f"{guardadas} de hoy guardadas, {len(diaria)} días")
+    salida = {f.isoformat(): {str(hh): x for hh, x in sorted(hs.items())} for f, hs in sorted(memo.items())}
+    return linea, salida
 
 
 def por_horas(horas_dia):

@@ -348,7 +348,7 @@ def datos_mapas(dias, generado):
             continue
         usado = False
         for f in fechas:
-            x = diaria.get(f, {})
+            x = {k: v for k, v in diaria.get(f, {}).items() if k != "horas"}
             completo = all(k in x for k in ("icono", "max", "min", "lluvia", "viento"))
             if (nombre, f) in base:
                 base[(nombre, f)].update({k: v for k, v in x.items() if v is not None})

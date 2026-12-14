@@ -58,6 +58,17 @@ def esperar_precios_manana(hasta):
         time.sleep(120)
 
 
+URL_PUBLICADA = os.environ.get("URL_PUBLICADA", "https://antoniomiguelmart.github.io/pantalla-epaper")
+
+
+def leer_publicado(nombre):
+    """Lee un JSON de la versión publicada ahora mismo (para lo que se arrastra entre publicaciones)."""
+    import urllib.request
+    req = urllib.request.Request(f"{URL_PUBLICADA}/{nombre}", headers={"User-Agent": "pantalla-epaper/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--salida", default="salida")
@@ -90,8 +101,14 @@ def main():
         return 1
     p_man, f_man = precios_pvpc(man_f) if now.hour >= 19 else (None, "no toca")
     horas, dias = tiempo()
+    memoria_aemet = None
     try:
-        print(aplicar_aemet(horas, dias, ahora=now))
+        try:
+            memoria_aemet = leer_publicado("aemet_horas.json")
+        except Exception as e:  # noqa: BLE001 — la primera vez no existe; sin ella se interpola
+            print(f"Sin memoria de AEMET publicada: {type(e).__name__}: {e}")
+        linea, memoria_aemet = aplicar_aemet(horas, dias, ahora=now, memoria=memoria_aemet)
+        print(linea)
         for f in sorted(horas)[:2]:
             print(f"Temperaturas {f} en pantalla: " +
                   " ".join(f"{h}h {horas[f][h]['temp']:.0f}" for h in sorted(horas[f])))
@@ -187,6 +204,9 @@ def main():
         "formato_bin": "800x480, 2 bits por píxel, 4 píxeles por byte (bits altos primero), "
                        "0=negro 1=gris oscuro 2=gris claro 3=blanco, 96000 bytes",
     }
+    if memoria_aemet:
+        with open(os.path.join(args.salida, "aemet_horas.json"), "w", encoding="utf-8") as fh:
+            json.dump(memoria_aemet, fh, ensure_ascii=False)
     with open(os.path.join(args.salida, "estado.json"), "w", encoding="utf-8") as fh:
         json.dump(estado, fh, ensure_ascii=False, indent=2)
     for f in os.listdir(os.path.join(RAIZ, "web")):  # visor (index.html) e instalador (instalar.html)

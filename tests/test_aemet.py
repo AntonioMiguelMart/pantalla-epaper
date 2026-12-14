@@ -43,7 +43,8 @@ def xml_diaria(dias, nombre="Murcia"):
         for i, (rumbo, vel) in enumerate(vientos):
             cuerpo += f'<viento periodo="{["00-24", "12-18", "18-24"][i]}"><direccion>{rumbo}</direccion><velocidad>{vel}</velocidad></viento>'
         cuerpo += (f'<racha_max periodo="00-24"/><temperatura><maxima>{mx}</maxima><minima>{mn}</minima>'
-                   f'<dato hora="6">{mn}</dato></temperatura><sens_termica><maxima>{mx}</maxima>'
+                   f'<dato hora="6">{mn}</dato><dato hora="12">{mx - 3}</dato><dato hora="18">{mx - 4}</dato>'
+                   f'<dato hora="24">{mn + 2}</dato></temperatura><sens_termica><maxima>{mx}</maxima>'
                    f'<minima>{mn - 2}</minima></sens_termica></dia>')
     return (f'<?xml version="1.0" encoding="ISO-8859-15"?><root><nombre>{nombre}</nombre><prediccion>'
             + cuerpo + '</prediccion></root>').encode("iso-8859-15")
@@ -109,7 +110,8 @@ class TestLectura(unittest.TestCase):
                 {"2026-12-14": (19, 8, "11", 0, [("O", 10), ("NO", 25), ("C", 0)])}))):
             raiz = aemet.xml("https://x/municipios/localidad_30030.xml")
         d = aemet.diaria(raiz)[date(2026, 12, 14)]
-        self.assertEqual(d, {"max": 19, "min": 8, "icono": "sol", "lluvia": 0, "viento": 25, "viento_dir": 315})
+        self.assertEqual(d, {"max": 19, "min": 8, "horas": {6: 8, 12: 16, 18: 15, 24: 10}, "icono": "sol",
+                             "lluvia": 0, "viento": 25, "viento_dir": 315})
         self.assertTrue(aemet.es_municipio(raiz, "Murcia"))
         self.assertFalse(aemet.es_municipio(raiz, "Lorca"))
         for esperado, fichero in (("El Ejido", "Ejido, El"), ("Alicante", "Alicante/Alacant"),
@@ -119,32 +121,58 @@ class TestLectura(unittest.TestCase):
 
 
 class TestVistaNormal(unittest.TestCase):
+    """AEMET publica a media mañana una horaria que ya no trae la madrugada (caso real del 14-dic)."""
+
     def setUp(self):
         self.horaria = xml_horaria({"2026-12-14": {h: (8 + max(0, h - 8), "11" if 8 <= h < 18 else "11n", "O", 6)
-                                                   for h in range(2, 24)},
+                                                   for h in range(7, 24)},
                                     "2026-12-15": {h: (7, "13", "SE", 12) for h in range(24)}})
-        self.diaria = xml_diaria({"2026-12-14": (19, 8, "11", 0, [("O", 10)]),
+        self.diaria = xml_diaria({"2026-12-14": (20, 7, "11", 0, [("O", 10)]),
                                   "2026-12-15": (19, 5, "13", 20, [("SE", 15)])})
 
     def abrir(self, req, timeout=30):
         return Respuesta(self.horaria if "municipios_h" in req.full_url else self.diaria)
 
-    def test_aplica_todo_lo_de_aemet(self):
+    def aplicar(self, memoria=None):
         horas, dias = base_open_meteo()
         with mock.patch("urllib.request.urlopen", side_effect=self.abrir):
-            linea = datos.aplicar_aemet(horas, dias, ahora=datetime(2026, 12, 14, 8, 50, tzinfo=TZ))
+            linea, memo = datos.aplicar_aemet(horas, dias, ahora=datetime(2026, 12, 14, 11, 0, tzinfo=TZ),
+                                              memoria=memoria)
+        return horas, dias, linea, memo
+
+    def test_aplica_todo_lo_de_aemet(self):
+        horas, dias, linea, _ = self.aplicar()
         hoy = date(2026, 12, 14)
         self.assertEqual(horas[hoy][8], {"temp": 8, "icono": "sol", "viento": 6, "dir": 270, "lluvia": 10})
         self.assertEqual(horas[hoy][16]["temp"], 16)
         self.assertEqual(horas[hoy][15]["lluvia"], 40)
-        # AEMET no da las 0 y la 1: temperatura de Open-Meteo corregida con la diferencia de las 2
-        self.assertAlmostEqual(horas[hoy][0]["temp"], 4.0 + 8 - (4.0 + 2 / 3))
-        self.assertEqual(horas[hoy][0]["icono"], "nubes")  # y el resto se queda de Open-Meteo
         self.assertEqual(horas[date(2026, 12, 15)][12]["dir"], 135)
         self.assertEqual([(d["max"], d["min"], d["icono"], d["lluvia"]) for d in dias],
-                         [(19, 8, "sol", 0), (19, 5, "poco_nuboso", 20), (16, 4, "nubes", 0)])
-        self.assertIn("AEMET 8.0°", linea)
-        self.assertIn("Open-Meteo 6.7°", linea)
+                         [(20, 7, "sol", 0), (19, 5, "poco_nuboso", 20), (16, 4, "nubes", 0)])
+        self.assertIn("AEMET 11.0°", linea)
+
+    def test_madrugada_sin_memoria_sale_de_los_puntos_de_aemet(self):
+        horas, _, _, _ = self.aplicar()
+        hoy = date(2026, 12, 14)
+        # Nada de Open-Meteo corregido (eso daba 10-12° de madrugada): punto de las 6 (7°) y,
+        # entre las 6 y las 7, hacia el primer dato horario (8°)
+        self.assertEqual([round(horas[hoy][h]["temp"]) for h in range(0, 8)], [7, 7, 7, 7, 7, 7, 7, 8])
+        self.assertEqual(horas[hoy][3]["icono"], "nubes")  # sin dato de AEMET, el resto sigue de Open-Meteo
+
+    def test_madrugada_con_memoria_conserva_lo_que_dijo_aemet(self):
+        memoria = {"2026-12-13": {"23": {"temp": 11.0}},
+                   "2026-12-14": {str(h): {"temp": t, "icono": "luna"} for h, t in
+                                  ((2, 8.0), (3, 9.0), (4, 9.0), (5, 8.0), (6, 8.0), (7, 99.0))},
+                   "2026-12-01": {"5": {"temp": 1.0}}}
+        horas, _, linea, memo = self.aplicar(memoria)
+        hoy = date(2026, 12, 14)
+        self.assertEqual([horas[hoy][h]["temp"] for h in range(2, 8)], [8, 9, 9, 8, 8, 8])  # las 7: lo nuevo manda
+        self.assertEqual(horas[hoy][5]["icono"], "luna")
+        self.assertAlmostEqual(horas[hoy][0]["temp"], 11 + (8 - 11) * 1 / 3)  # entre las 23 de ayer y las 2
+        self.assertIn("5 de hoy guardadas", linea)  # de 2 a 6
+        self.assertNotIn("2026-12-01", memo)        # lo viejo se tira
+        self.assertEqual(memo["2026-12-14"]["5"]["temp"], 8.0)
+        self.assertEqual(memo["2026-12-14"]["7"]["temp"], 8)
 
     def test_sin_diaria_usa_la_horaria(self):
         horas, dias = base_open_meteo()
@@ -154,9 +182,9 @@ class TestVistaNormal(unittest.TestCase):
                 return Respuesta(self.horaria)
             raise OSError("HTTP 500")
         with mock.patch("urllib.request.urlopen", side_effect=abrir):
-            datos.aplicar_aemet(horas, dias, ahora=datetime(2026, 12, 14, 8, 50, tzinfo=TZ))
-        self.assertEqual((dias[0]["max"], dias[0]["min"]), (23, 8))
+            datos.aplicar_aemet(horas, dias, ahora=datetime(2026, 12, 14, 11, 0, tzinfo=TZ))
         self.assertEqual((dias[1]["max"], dias[1]["min"]), (7, 7))
+        self.assertEqual((dias[0]["max"], dias[0]["min"]), (15, 3))  # hoy AEMET no da 20 horas: Open-Meteo
 
     def test_si_falla_no_toca_nada(self):
         horas, dias = base_open_meteo()

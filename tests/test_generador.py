@@ -138,6 +138,7 @@ class TestMain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(datos, "_get_json", side_effect=falso), \
                 mock.patch.object(aemet, "xml", side_effect=OSError("sin AEMET en los tests")), \
+                mock.patch.object(main, "leer_publicado", side_effect=OSError("sin red en los tests")), \
                 mock.patch.object(main, "ahora", return_value=momento), \
                 mock.patch.object(main, "avisos_zona", return_value=self.avisos), \
                 mock.patch.object(main, "avisos_provincias", return_value=self.avisos_mapa), \
