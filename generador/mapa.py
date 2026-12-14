@@ -339,7 +339,7 @@ def datos_mapas(dias, generado):
     for nombre, *_ in LUGARES:
         try:
             raiz = aemet.xml(aemet.DIARIA.format(m=MUNICIPIOS[nombre]))
-            if not aemet.es_municipio(raiz, nombre):
+            if not aemet.es_municipio(raiz, nombre, MUNICIPIOS[nombre]):
                 fallos.append(f"{nombre} (el fichero es de {raiz.findtext('nombre')})")
                 continue
             diaria = aemet.diaria(raiz)

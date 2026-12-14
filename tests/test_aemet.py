@@ -90,10 +90,19 @@ class TestLectura(unittest.TestCase):
         self.assertEqual(h[man][0]["dir"], 45)
 
     def test_codificacion(self):
-        for codif in ("utf-8", "iso-8859-15"):  # declara ISO-8859-15 y a veces llega en UTF-8
-            crudo = ('<?xml version="1.0" encoding="ISO-8859-15"?><root><nombre>Águilas</nombre></root>').encode(codif)
+        texto = '<?xml version="1.0" encoding="ISO-8859-15"?><root><nombre>Águilas</nombre><d>Almería</d></root>'
+        doble = texto.encode("utf-8").decode("latin-1").encode("utf-8")  # «Ãguilas», como llega a veces
+        for crudo in (texto.encode("utf-8"), texto.encode("iso-8859-15"), doble):
             with mock.patch("urllib.request.urlopen", return_value=Respuesta(crudo)):
-                self.assertEqual(aemet.xml("https://x").findtext("nombre"), "Águilas", codif)
+                r = aemet.xml("https://x")
+            self.assertEqual((r.findtext("nombre"), r.findtext("d")), ("Águilas", "Almería"))
+        mal = "Águilas".encode("utf-8").decode("latin-1")  # «Ã\x81guilas»
+        self.assertEqual(aemet._reparar(mal + " €"), "Águilas €")  # mezcla: trozo a trozo
+
+    def test_municipio_por_codigo(self):
+        r = aemet.ET.fromstring('<root id="30003"><nombre>lo que sea</nombre></root>')
+        self.assertTrue(aemet.es_municipio(r, "Águilas", "30003"))
+        self.assertFalse(aemet.es_municipio(r, "Águilas", "30030"))
 
     def test_diaria(self):
         with mock.patch("urllib.request.urlopen", return_value=Respuesta(xml_diaria(

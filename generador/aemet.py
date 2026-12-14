@@ -32,9 +32,28 @@ def xml(url):
     except UnicodeDecodeError:
         cabecera = crudo[:200].decode("ascii", "ignore").lower()
         texto = crudo.decode("iso-8859-15" if "8859-15" in cabecera else "iso-8859-1", "replace")
+    texto = _reparar(texto)
     if texto.startswith("<?xml"):
         texto = texto[texto.index("?>") + 2:]
     return ET.fromstring(texto)
+
+
+def _reparar(t):
+    """Algunos ficheros de AEMET traen el texto codificado dos veces («AlmerÃ­a»): se deshace."""
+    if not t or "Ã" not in t:
+        return t
+    try:
+        return t.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        # mezcla de partes bien y mal: se arregla trozo a trozo lo que se pueda
+        return re.sub(r"Ã[\x80-\xbf]", lambda m: _reparar_par(m.group()), t)
+
+
+def _reparar_par(par):
+    try:
+        return par.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return par
 
 
 def _sin_acentos(t):
@@ -45,10 +64,13 @@ def _palabras(t):
     return set(re.findall(r"[a-zñ]+", _sin_acentos(t)))
 
 
-def es_municipio(raiz, nombre):
+def es_municipio(raiz, nombre, codigo=None):
     """El fichero es del municipio esperado (por si un código está mal: mejor no usarlo).
-    Compara palabras: «El Ejido» vale para «Ejido, El» y «Alicante» para «Alicante/Alacant»."""
-    return _palabras(nombre) <= _palabras(raiz.findtext("nombre"))
+    Si el fichero trae su código (id="30030") manda ese; si no, el nombre por palabras: «El Ejido»
+    vale para «Ejido, El» y «Alicante» para «Alicante/Alacant»."""
+    if codigo and raiz.get("id"):
+        return raiz.get("id").strip() == codigo
+    return _palabras(nombre) <= _palabras(_reparar(raiz.findtext("nombre")))
 
 
 def icono(codigo, es_dia=True):
